@@ -40,11 +40,11 @@ it("invalid rating remains in the form and reports a readable error", async () =
       />
     </PaperProvider>,
   );
-  fireEvent.changeText(screen.getByLabelText("Rating (optional, 1–10)"), "11");
+  fireEvent.changeText(screen.getByLabelText("Rating (optional, 0.5–10)"), "11");
   fireEvent.press(screen.getByText("Save log"));
   await waitFor(() =>
     expect(
-      screen.getByText("Rating must be a whole number from 1 to 10."),
+      screen.getByText("Rate from 0.5 to 10 in half points."),
     ).toBeTruthy(),
   );
 });

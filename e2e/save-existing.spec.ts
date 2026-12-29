@@ -14,9 +14,15 @@ test("save for later preserves an already completed journal", async ({
   });
   const s = await r.json();
   const headers = { Authorization: `Bearer ${s.token}` };
-  const catalog = await request.get(`${api}/catalog/search`, { headers });
-  const title = (await catalog.json())[0];
-  await request.post(`${api}/progress`, {
+  const catalog = await request.get(
+    `${api}/catalog/search?media=movie&text=Dune`,
+    { headers },
+  );
+  const title = (await catalog.json()).find(
+    (t: { title: string }) => t.title === "Dune: Part Two",
+  );
+  expect(title).toBeDefined();
+  const progress = await request.post(`${api}/progress`, {
     headers,
     data: {
       commandId: crypto.randomUUID(),
@@ -32,6 +38,8 @@ test("save for later preserves an already completed journal", async ({
       spoiler: { kind: "none" },
     },
   });
+  expect(progress.ok()).toBeTruthy();
+  expect((await progress.json()).status).toBe("accepted");
   const c = await browser.newContext();
   await c.addInitScript(
     (session) => localStorage.setItem("ludex-session", JSON.stringify(session)),

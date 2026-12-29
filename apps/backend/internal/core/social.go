@@ -21,7 +21,7 @@ type activityRecord struct {
 	TitleID            string
 	Caption            string
 	Note               *string
-	Rating             *int16
+	Rating             *float64
 	AudienceKind       string
 	CircleID           *string
 	SpoilerKind        string
@@ -88,26 +88,52 @@ func (a *App) socialStatus(ctx context.Context, p Principal, userID string) (map
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"following": following, "followers": followers, "followingCount": followingCount, "friendship": friendship}, nil
+	return viewerStatus(following, followers, followingCount, friendship), nil
 }
 
-func (a *App) discoverUsers(ctx context.Context, p Principal, text string) ([]User, error) {
-	pattern := "%" + strings.ReplaceAll(strings.ReplaceAll(text, "%", "\\%"), "_", "\\_") + "%"
-	rows, err := a.db.Query(ctx, `SELECT id::text,display_name,COALESCE(email,''),roles,bio FROM users WHERE NOT disabled AND id<>$1 AND display_name ILIKE $2 ESCAPE '\' ORDER BY display_name,id LIMIT 50`, p.UserID, pattern)
+func viewerStatus(following bool, followers, followingCount int, friendship any) map[string]any {
+	return map[string]any{"following": following, "followers": followers, "followingCount": followingCount, "friendship": friendship}
+}
+
+type discoveredUser struct {
+	User
+	ViewerStatus map[string]any `json:"viewerStatus,omitempty"`
+}
+
+func (a *App) discoverUsers(ctx context.Context, p Principal, text string) ([]discoveredUser, error) {
+	rows, err := a.db.Query(ctx, `
+		SELECT u.id::text, u.display_name, u.bio,
+		       EXISTS(SELECT 1 FROM follows WHERE follower_id=$1 AND target_id=u.id),
+		       (SELECT count(*) FROM follows WHERE target_id=u.id),
+		       (SELECT count(*) FROM follows WHERE follower_id=u.id),
+		       f.requested_by::text, f.status
+		FROM users u
+		LEFT JOIN friendships f ON f.user_low=least($1::uuid,u.id) AND f.user_high=greatest($1::uuid,u.id)
+		WHERE NOT u.disabled AND u.id<>$1 AND strpos(lower(u.display_name), lower($2)) > 0
+		  AND NOT EXISTS (
+		      SELECT 1 FROM blocks
+		      WHERE (blocker_id=$1 AND blocked_id=u.id) OR (blocker_id=u.id AND blocked_id=$1)
+		  )
+		ORDER BY u.display_name, u.id LIMIT 50`, p.UserID, text)
 	if err != nil {
 		return nil, fmt.Errorf("discover users: %w", err)
 	}
 	defer rows.Close()
-	result := make([]User, 0)
+	result := make([]discoveredUser, 0)
 	for rows.Next() {
-		var user User
-		if err := rows.Scan(&user.ID, &user.DisplayName, &user.Email, &user.Roles, &user.Bio); err != nil {
+		var user discoveredUser
+		var following bool
+		var followers, followingCount int
+		var requester, status *string
+		if err := rows.Scan(&user.ID, &user.DisplayName, &user.Bio, &following, &followers, &followingCount, &requester, &status); err != nil {
 			return nil, fmt.Errorf("scan discovered user: %w", err)
 		}
-		user.Email = ""
-		if a.blocked(ctx, p.UserID, user.ID) {
-			continue
+		var friendship any
+		if requester != nil && status != nil {
+			low, high := orderedPair(p.UserID, user.ID)
+			friendship = map[string]any{"users": []string{low, high}, "requestedBy": *requester, "status": *status}
 		}
+		user.ViewerStatus = viewerStatus(following, followers, followingCount, friendship)
 		user.Roles = []string{"user"}
 		result = append(result, user)
 	}
@@ -285,10 +311,9 @@ func (a *App) projectActivity(ctx context.Context, viewer *string, record activi
 	if !hidden {
 		note = record.Note
 	}
-	var rating *int
+	var rating *float64
 	if !hidden && record.Rating != nil {
-		value := int(*record.Rating)
-		rating = &value
+		rating = record.Rating
 	}
 	captionValue := record.Caption
 	if hidden {

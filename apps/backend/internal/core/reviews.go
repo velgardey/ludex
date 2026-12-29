@@ -9,16 +9,18 @@ import (
 	"strings"
 	"time"
 
+	"ludex/backend/internal/ratings"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
 type reviewDraftInput struct {
-	ID      string `json:"id"`
-	TitleID string `json:"titleId"`
-	Text    string `json:"text"`
-	Version int64  `json:"version"`
-	Rating  *int   `json:"rating,omitempty"`
+	ID      string   `json:"id"`
+	TitleID string   `json:"titleId"`
+	Text    string   `json:"text"`
+	Version int64    `json:"version"`
+	Rating  *float64 `json:"rating,omitempty"`
 }
 
 type publishReviewInput struct {
@@ -27,7 +29,7 @@ type publishReviewInput struct {
 	BaseVersion int64        `json:"baseVersion"`
 	TitleID     string       `json:"titleId,omitempty"`
 	Text        *string      `json:"text,omitempty"`
-	Rating      *int         `json:"rating,omitempty"`
+	Rating      *float64     `json:"rating,omitempty"`
 	Audience    Audience     `json:"audience"`
 	Spoiler     SpoilerScope `json:"spoiler"`
 }
@@ -56,7 +58,7 @@ func (a *App) saveReviewDraft(ctx context.Context, p Principal, input reviewDraf
 	if input.ID == "" || input.TitleID == "" || input.Version < 0 || len(input.Text) > 10000 {
 		return nil, badRequest("invalid-review-draft")
 	}
-	if input.Rating != nil && (*input.Rating < 1 || *input.Rating > 10) {
+	if input.Rating != nil && !ratings.Valid(*input.Rating) {
 		return nil, badRequest("rating-range")
 	}
 	if _, err := a.getTitle(ctx, input.TitleID); err != nil {
@@ -98,13 +100,13 @@ func (a *App) readReviewDrafts(ctx context.Context, p Principal) ([]map[string]a
 	for rows.Next() {
 		var id, titleID, text string
 		var version int64
-		var rating *int16
+		var rating *float64
 		if err := rows.Scan(&id, &titleID, &text, &version, &rating); err != nil {
 			return nil, fmt.Errorf("scan review draft: %w", err)
 		}
 		item := map[string]any{"id": id, "titleId": titleID, "text": text, "version": version}
 		if rating != nil {
-			item["rating"] = int(*rating)
+			item["rating"] = *rating
 		}
 		result = append(result, item)
 	}
@@ -115,7 +117,7 @@ func (a *App) readReviewDrafts(ctx context.Context, p Principal) ([]map[string]a
 }
 
 func (a *App) publishReview(ctx context.Context, p Principal, input publishReviewInput) (map[string]string, error) {
-	if input.CommandID == "" || input.BaseVersion < 0 || input.Text != nil && len(*input.Text) > 10000 || input.Rating != nil && (*input.Rating < 1 || *input.Rating > 10) {
+	if input.CommandID == "" || input.BaseVersion < 0 || input.Text != nil && len(*input.Text) > 10000 || input.Rating != nil && !ratings.Valid(*input.Rating) {
 		return nil, badRequest("invalid-review")
 	}
 	if err := a.validateAudience(ctx, p.UserID, input.Audience); err != nil {
@@ -143,7 +145,7 @@ func (a *App) publishReview(ctx context.Context, p Principal, input publishRevie
 		return saved, nil
 	}
 	var draftTitle, draftText string
-	var draftRating *int16
+	var draftRating *float64
 	if input.DraftID != "" {
 		var version int64
 		err := tx.QueryRow(ctx, `SELECT title_id,text,rating,version FROM review_drafts WHERE user_id=$1 AND id=$2 FOR UPDATE`, p.UserID, input.DraftID).Scan(&draftTitle, &draftText, &draftRating, &version)
@@ -177,8 +179,7 @@ func (a *App) publishReview(ctx context.Context, p Principal, input publishRevie
 	}
 	rating := input.Rating
 	if rating == nil && draftRating != nil {
-		value := int(*draftRating)
-		rating = &value
+		rating = draftRating
 	}
 	activityID := "review:" + input.CommandID
 	spoilerTitle, required := spoilerColumns(input.Spoiler)

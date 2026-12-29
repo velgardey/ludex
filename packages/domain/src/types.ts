@@ -53,7 +53,7 @@ export type ProgressChange =
       milestoneId: Id;
       label: string;
     }
-  | { kind: "story-completed"; titleId: Id; runId: Id }
+  | { kind: "story-completed"; titleId: Id; runId: Id; minutes?: number }
   | {
       kind: "achievement";
       titleId: Id;
@@ -165,7 +165,57 @@ export type LibraryItem = {
   achievementIds: string[];
   updatedAt?: string;
 };
+export type BrowseQuery = {
+  media: MediaType;
+  page?: number;
+  sort?: "popular" | "rating" | "newest" | "oldest" | "title";
+  genre?: number[];
+  platform?: number[];
+  yearFrom?: number;
+  yearTo?: number;
+  minRating?: number;
+  language?: string;
+  region?: string;
+  status?: "ongoing" | "finished" | "upcoming" | "released";
+  actor?: string;
+  director?: string;
+  creator?: string;
+  runtimeMin?: number;
+  runtimeMax?: number;
+  network?: number;
+};
+export type BrowsePage = {
+  hits: CatalogHit[];
+  page: number;
+  hasMore: boolean;
+};
 export type CatalogHit = {
+  releaseDate?: string;
+  runtimeMinutes?: number;
+  directors?: string[];
+  creators?: string[];
+  cast?: { name: string; character?: string; photo?: string }[];
+  developers?: string[];
+  publishers?: string[];
+  platforms?: string[];
+  trailers?: { name: string; url: string }[];
+  ratings?: { source: string; rating: number; count?: number }[];
+  reviews?: { author: string; text: string; rating?: number; url?: string }[];
+  watchProviders?: Record<string, {
+    url: string;
+    stream?: string[];
+    free?: string[];
+    rent?: string[];
+    buy?: string[];
+  }>;
+  watchAttribution?: string;
+  status?: string;
+  seasonCount?: number;
+  episodeCount?: number;
+  originalLanguage?: string;
+  igdbUrl?: string;
+  /** Provider rating normalized to a 10-point scale. */
+  rating?: number;
   id: Id;
   media: MediaType;
   title: string;

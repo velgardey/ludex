@@ -2,7 +2,7 @@ import type { Episode, LibraryItem, ProgressChange, Run } from "./types.ts";
 export function normalizeRating(value: number | undefined) {
   if (
     value !== undefined &&
-    (!Number.isInteger(value) || value < 1 || value > 10)
+    (!Number.isInteger(value * 2) || value < 0.5 || value > 10)
   )
     throw new Error("rating-range");
   return value;
@@ -90,6 +90,7 @@ export function reduceProgress(
       break;
     case "story-completed":
       run.storyCompleted = true;
+      run.minutes += change.minutes ?? 0;
       result.state = "completed";
       break;
     case "session-started":

@@ -15,12 +15,12 @@ go run ./cmd/ludex --env .env.local migrate
 go run ./cmd/ludex --env .env.local serve
 ```
 
-The explicit migration command uses `DIRECT_URL`; server startup only verifies the connection. `DATABASE_URL` in the Go local env points to `ludex_dev` on the disposable cluster. The older supplied Supabase strings remain preserved in the ignored TypeScript server env. Never point migration commands at that database without checking existing schemas and reviewed role/schema isolation.
+The explicit migration command uses `DIRECT_URL`; the readiness probe also checks access to the migration table. `DATABASE_URL` in the Go local env points to `ludex_dev` on the disposable cluster. The older supplied Supabase strings remain preserved in the ignored TypeScript server env. Never point migration commands at that database without checking existing schemas and reviewed role/schema isolation.
 
 Tests use another local database:
 
 ```sh
-LUDEX_TEST_DATABASE_URL=postgresql://velgardey@127.0.0.1:55432/ludex_test?sslmode=disable go test -race ./...
+LUDEX_TEST_DATABASE_URL=postgresql://velgardey@127.0.0.1:55432/ludex_test?sslmode=disable go test -race -p 1 ./...
 go vet ./...
 ```
 
@@ -28,9 +28,21 @@ Suites create independent schemas and drop only those test schemas. Production s
 
 ## AI configuration
 
-Fill the ignored Go env `AZURE_OPENAI_API_KEY`, the three deployment-specific rates and `LUDEX_AI_ENABLED=true` before a live call. The Go entrypoint enforces this explicit opt-in in addition to pricing/cap checks. Deployments remain `gpt-6-luna` and `text-embedding-3-large` at the user-selected endpoint. Until configured, own-library/catalog retrieval remains clearly marked as a structured fallback; it is not a model answer.
+Fill the ignored Go env `LUDEX_AZURE_OPENAI_API_KEY`, the three deployment-specific rates and `LUDEX_AI_ENABLED=true` before a live call. The Go entrypoint enforces this explicit opt-in in addition to pricing/cap checks. Deployments remain `gpt-6-luna` and `text-embedding-3-large` at the user-selected endpoint. Until configured, own-library/catalog retrieval remains clearly marked as a structured fallback; it is not a model answer.
 
 Cloud credentials are not copied from Codex keyring. Every model action is a stored proposal requiring confirmation and revalidation through the ordinary progress command path. Rates must cover billed output/reasoning tokens. Unknown provider failures retain reservations for reconciliation rather than assuming a free failed call. Local fixtures verify parsing and boundaries; fixture success is not a live Azure validation.
+
+## Production startup and probes
+
+The Go image sets `LUDEX_ENV=production`. Set this explicitly when running the binary outside Docker. The default for local commands is development, which enables local authentication.
+
+- Set `DATABASE_URL` for the restricted runtime role. Use `sslmode=verify-full` with a trusted CA for remote PostgreSQL. Production rejects plaintext remote connections and configurations with plaintext fallbacks, including the pgx default `prefer`. The compatibility mode `require` permits encryption without hostname verification. Loopback and Unix socket connections remain supported for a trusted local proxy that secures the upstream connection.
+- Run `migrate` with a separate migration role via `DIRECT_URL` and `LUDEX_ALLOW_MIGRATIONS=true` after review. Keep those settings out of the API and worker. Grant the runtime role SELECT on `ludex_schema_migrations` alongside application table permissions.
+- For `serve`, configure `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_WEB_CLIENT_SECRET`, and the exact registered `GOOGLE_REDIRECT_URI` such as `https://api.example.org/api/auth/google/callback`. Set `LUDEX_WEB_ORIGIN` to the web origin, such as `https://app.example.org`, and include it in the comma-separated HTTPS list `LUDEX_CORS_ORIGINS`. Use same-site HTTPS hosts for the app and API so browsers send the Lax session cookie. Configure a private `LUDEX_LOCAL_INVITE` before admitting new users. An empty value closes registration.
+- Store a dedicated 32-byte random value encoded as 64 hex characters in `LUDEX_CURSOR_SIGNING_KEY`. Use the same value across replicas and revisions. When omitted, feed pagination cursors expire on restart or when routed to another instance. Rotation invalidates existing cursors.
+- Before scaling behind ingress, check per-client throttling. The current API and native login limits use the TCP peer address, so clients sharing a proxy may share the same quota.
+- Use `GET /api/health` for readiness. It returns 503 when PostgreSQL is unreachable or any migration required by the binary is missing, with a two-second database timeout. Use a TCP liveness probe on the listening port so a database outage does not trigger restart loops. Verify a 200 response after migration and before routing traffic.
+- CI runs the race suite against temporary PostgreSQL 18, vets Go packages and compiles the static binary. It does not provision infrastructure or validate live OAuth or provider credentials.
 
 ## Hosting
 
@@ -75,3 +87,23 @@ Browser Go integration checks use a disposable account/session fixture in ignore
 - Review repairs cover blocked-plan access, one-connection discussion reads and refusal to forward Azure API keys on redirects. Cloud model fixtures remain distinct from live Azure evidence.
 
 AI retrieval scans at most2,000 permitted own-library candidates before choosing a small ranked context. Library versions, bounded run progress and one explicitly matched show's verified episode identities ground confirmation proposals. Unknown episodes are rejected and the core revalidates confirmed writes. This is fixture-verified until the app's Azure key and actual model prices permit a live call.
+
+
+## Device metadata migration
+
+Apply migration 005 before routing requests to this binary. It adds nullable
+device labels to library entries and runs. Legacy date values remain readable.
+Older binaries cannot display new labels. Use the journal date for when a
+session occurred and the device field for where it was played.
+
+## Web release build
+
+Set `NEXT_PUBLIC_API_URL` explicitly in the build environment, for example
+`https://api.example.org/api`, then run `pnpm build:release` from the root.
+The release check rejects missing, local and insecure endpoints. The local
+`pnpm build` command still defaults to localhost for browser tests.
+Publish only the resulting release `out/` directory. Changing a runtime
+variable on the static host cannot update the compiled API URL.
+Run the [browser suite](browser-tests.md) against disposable data first.
+On staging, verify sign-in, cookie persistence, catalog artwork, consent,
+a completed import, a private log and undo before opening registration.

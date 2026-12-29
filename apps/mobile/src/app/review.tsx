@@ -45,9 +45,9 @@ export default function Review() {
     setBusy(true);
     setError("");
     try {
-      const n = rating.trim() ? Number(rating) : undefined;
-      if (n !== undefined && (!Number.isInteger(n) || n < 1 || n > 10))
-        throw new Error("Rating must be a whole number from 1 to 10.");
+      const n = rating.trim() ? Number(rating.replace(",", ".")) : undefined;
+      if (n !== undefined && (!Number.isInteger(n * 2) || n < 0.5 || n > 10))
+        throw new Error("Rate from 0.5 to 10 in half points.");
       if (!text.trim()) throw new Error("Write a review first.");
       const saved = await client.saveReviewDraft({
         id: draftId.current,
@@ -95,10 +95,10 @@ export default function Review() {
         style={styles.input}
       />
       <TextInput
-        label="Rating (optional, 1–10)"
+        label="Rating (optional, 0.5–10)"
         value={rating}
         onChangeText={setRating}
-        keyboardType="number-pad"
+        keyboardType="decimal-pad"
         style={styles.input}
       />
       <Checkbox.Item

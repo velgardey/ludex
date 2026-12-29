@@ -1,8 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowClockwise,
+  ArrowUp,
+  ArrowUpRight,
+  MoonStars,
+  LockKey,
   Check,
   LinkSimple,
   Sparkle,
@@ -16,18 +20,36 @@ import {
   type AssistantRequest,
   type AssistantState,
 } from "../../packages/client/src/assistant.ts";
+import Image from "next/image";
+import { ArtworkEnabled } from "./Primitives";
 import styles from "./Companion.module.css";
 
 const starterPrompts = [
-  "Find a clever heist film",
-  "Show me a short game",
-  "Search for a time-loop story",
+  "What's in progress?",
+  "What should I pick up next?",
+  "What have I completed?",
 ];
+
+export function LunaMark() {
+  const art = useContext(ArtworkEnabled);
+  return (
+    <span className={styles.moon} aria-hidden="true">
+      <Sparkle size={13} weight="fill" />
+      {art ? (
+        <Image unoptimized width={96} height={96} alt="" src="/art/luna.webp" />
+      ) : (
+        <MoonStars size={50} weight="duotone" />
+      )}
+      <Sparkle size={18} weight="fill" />
+    </span>
+  );
+}
 
 export function Companion({
   client,
   signedIn,
   sessionKey,
+  initialPrompt = "",
   onSignIn,
   onTitle,
   onConfirmed,
@@ -35,13 +57,17 @@ export function Companion({
   client: AssistantRequest;
   signedIn: boolean;
   sessionKey: string | null;
+  initialPrompt?: string;
   onSignIn: () => void;
   onTitle: (titleId: string) => void;
   onConfirmed: () => Promise<void>;
 }) {
   const assistant = useMemo(() => createAssistantClient(client), [client]);
   const [state, setState] = useState<AssistantState | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() =>
+    signedIn ? initialPrompt.slice(0, 1000) : "",
+  );
+  const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [authExpired, setAuthExpired] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -93,16 +119,74 @@ export function Companion({
 
   useEffect(() => {
     const thread = threadRef.current;
-    if (thread) thread.scrollTo({ top: thread.scrollHeight, behavior: "auto" });
-  }, [state?.messages, loading, sending]);
+    if (thread) {
+      const showLatest = state?.messages?.length || sending || loadError || notice;
+      thread.scrollTop = showLatest ? thread.scrollHeight : 0;
+    }
+  }, [state?.messages, loading, sending, loadError, notice]);
 
   const messages = Array.isArray(state?.messages) ? state.messages : [];
-  const exhausted = state?.status === "disabled" || false;
+  const disabled = state?.status === "disabled";
+  const busy = loading || sending || saving || busyAction !== null;
+  const cloudReady = state?.status === "ready";
+  const mode = disabled
+    ? "Companion unavailable"
+    : state?.status === "allowance-exhausted" && state.cloudConsent
+      ? "Cloud limit reached · journal search available"
+      : cloudReady && state.cloudConsent
+        ? "Cloud replies on"
+        : "Journal & catalog search · no cloud replies";
+
+  async function updatePrivacy(reset: boolean) {
+    if (!state || busy) return;
+    if (
+      reset &&
+      !window.confirm(
+        "Clear your saved conversation and search memory? Your allowance stays the same.",
+      )
+    )
+      return;
+    const version = requestVersion.current;
+    setSaving(true);
+    setLoadError("");
+    setNotice("");
+    try {
+      if (reset) {
+        await assistant.resetConversation();
+        setState({ ...state, messages: [] });
+      } else {
+        const prefs = (await client.request("/account/settings")) as {
+          notificationPreferences?: Record<string, boolean>;
+        };
+        if (requestVersion.current !== version) return;
+        await client.request("/account/settings", {
+          notificationPreferences: {
+            ...prefs.notificationPreferences,
+            aiCloudConsent: !state.cloudConsent,
+          },
+        });
+        setState({ ...state, cloudConsent: !state.cloudConsent });
+      }
+      if (requestVersion.current === version) await refreshState();
+    } catch (error) {
+      setLoadError(
+        errorText(
+          error,
+          reset
+            ? "Conversation could not be cleared."
+            : "Preference could not be saved.",
+        ),
+      );
+      setAuthExpired(isAuthError(error));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function send(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = draft.trim();
-    if (!signedIn || !text || sending || exhausted) return;
+    if (!signedIn || !state || !text || busy || disabled || authExpired) return;
 
     setLoadError("");
     setAuthExpired(false);
@@ -111,16 +195,12 @@ export function Companion({
     try {
       const result = await assistant.sendMessage(text, crypto.randomUUID());
       const resultStatus = objectValue(result)?.status;
-      if (
-        resultStatus === "rejected" ||
-        resultStatus === "conflict" ||
-        resultStatus === "allowance-exhausted"
-      ) {
+      if (resultStatus === "rejected" || resultStatus === "conflict") {
         await refreshState();
         setLoadError(
           resultMessage(
             result,
-            "Your assistant allowance is used for now. Your journal has not changed.",
+            "Your message could not be sent. Your journal has not changed.",
           ),
         );
         setAuthExpired(false);
@@ -144,6 +224,7 @@ export function Companion({
     action: AssistantAction,
     decision: "confirm" | "reject",
   ) {
+    if (busy || authExpired) return;
     setBusyAction(action.id);
     setLoadError("");
     setAuthExpired(false);
@@ -154,7 +235,11 @@ export function Companion({
           ? await assistant.confirmAction(action.id)
           : await assistant.rejectAction(action.id);
       const resultStatus = objectValue(result)?.status;
-      if (resultStatus === "rejected" || resultStatus === "conflict") {
+      if (
+        (resultStatus === "rejected" && decision === "confirm") ||
+        resultStatus === "conflict" ||
+        (resultStatus === "confirmed" && decision === "reject")
+      ) {
         await refreshState();
         setLoadError(
           resultMessage(
@@ -216,23 +301,18 @@ export function Companion({
         <span role="status" aria-live="polite">
           {!signedIn
             ? "Sign in to open your private conversation"
-            : loading && !state
-              ? "Loading your saved conversation…"
-              : state?.status === "unconfigured"
-                ? "AI generation is off · catalog fallback available"
-                : state?.status === "disabled"
-                  ? "The companion is temporarily unavailable"
-                  : exhausted
-                    ? "Your assistant allowance is used for now"
-                    : state
-                      ? "Your conversation is saved to your Ludex account"
-                      : "Waiting for your conversation"}
+            : state
+              ? mode
+              : loading
+                ? "Loading your saved conversation…"
+                : "Waiting for your conversation"}
         </span>
-        {signedIn && state ? (
+        {cloudReady &&
+        state.cloudConsent &&
+        state.allowance &&
+        Number.isFinite(state.allowance.remaining) ? (
           <span className={styles.allowance}>
-            {state.allowance && Number.isFinite(state.allowance.remaining)
-              ? `$${Math.max(0, state.allowance.remaining).toFixed(3)}${Number.isFinite(state.allowance.limit) ? ` of $${state.allowance.limit.toFixed(3)}` : ""} today`
-              : "Usage details unavailable"}
+            ${Math.max(0, state.allowance.remaining).toFixed(3)} left
           </span>
         ) : null}
         {signedIn ? (
@@ -240,7 +320,7 @@ export function Companion({
             className={styles.refreshButton}
             type="button"
             aria-label="Refresh saved conversation"
-            disabled={loading || sending || busyAction !== null}
+            disabled={busy}
             onClick={() => void refreshState()}
           >
             <ArrowClockwise size={14} aria-hidden="true" />
@@ -250,99 +330,39 @@ export function Companion({
       </div>
 
       {signedIn && state ? (
-        <div className={styles.notice}>
-          <strong>Your context, your choice</strong>
+        <details className={styles.notice}>
+          <summary>
+            <LockKey size={15} aria-hidden="true" /> Privacy & saved conversation
+          </summary>
           <p>
-            Cloud replies send only relevant journal entries and conversation
-            context to Azure. This is off until you enable it.
+            Ludex saves this chat to your account. Catalog searches may send
+            search terms to catalog providers. When cloud replies are on, Azure
+            can process your messages, recent chat and journal entries,
+            including notes, to find matches and answer questions.
           </p>
-          <button
-            className="button secondary"
-            disabled={sending || loading}
-            onClick={async () => {
-              setLoadError("");
-              try {
-                const prefs = (await client.request(
-                  "/account/settings",
-                )) as Record<string, unknown>;
-                await client.request("/account/settings", {
-                  ...prefs,
-                  notificationPreferences: {
-                    ...((prefs.notificationPreferences as Record<
-                      string,
-                      boolean
-                    >) ?? {}),
-                    aiCloudConsent: !state.cloudConsent,
-                  },
-                });
-                await refreshState();
-              } catch (e) {
-                setLoadError(errorText(e, "Preference could not be saved."));
-              }
-            }}
-          >
-            {state.cloudConsent
-              ? "Turn off cloud context"
-              : "Enable cloud context"}
-          </button>
-          <button
-            className="text-button"
-            disabled={sending || loading}
-            onClick={async () => {
-              if (
-                !window.confirm(
-                  "Clear your saved conversation and search memory? Usage allowance remains unchanged.",
-                )
-              )
-                return;
-              try {
-                await client.request("/assistant/reset", {}, "POST");
-                await refreshState();
-              } catch (e) {
-                setLoadError(
-                  errorText(e, "Conversation could not be cleared."),
-                );
-              }
-            }}
-          >
-            Clear conversation & search memory
-          </button>
-          {!state.cloudConsent ? (
-            <p>
-              Cloud context is off. Structured library and catalog lookup remain
-              available.
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {state?.status === "unconfigured" ? (
-        <div className={styles.notice} role="status">
-          <strong>Catalog fallback</strong>
-          Azure AI is not configured for this environment. Catalog searches can
-          still return deterministic matches; those replies are marked and will
-          not be presented as AI-generated.
-        </div>
-      ) : null}
-      {state && exhausted && state.status !== "disabled" ? (
-        <div
-          className={`${styles.notice} ${styles.noticeWarning}`}
-          role="status"
-        >
-          <strong>Allowance reached</strong>
-          You can read this saved conversation. Sending new requests is paused
-          until your allowance refreshes. Pending actions still require your
-          review.
-        </div>
-      ) : null}
-      {state?.status === "disabled" ? (
-        <div
-          className={`${styles.notice} ${styles.noticeWarning}`}
-          role="status"
-        >
-          <strong>Unavailable</strong>
-          The assistant service is not accepting requests right now. Your saved
-          messages are still available below.
-        </div>
+          <div className={styles.actionButtons}>
+            {state.cloudConsent || cloudReady ? (
+              <button
+                className={styles.reject}
+                type="button"
+                disabled={busy || authExpired}
+                onClick={() => void updatePrivacy(false)}
+              >
+                {state.cloudConsent
+                  ? "Turn off cloud context"
+                  : "Enable cloud context"}
+              </button>
+            ) : null}
+            <button
+              className={styles.reject}
+              type="button"
+              disabled={busy || authExpired}
+              onClick={() => void updatePrivacy(true)}
+            >
+              Clear conversation & search memory
+            </button>
+          </div>
+        </details>
       ) : null}
 
       {signedIn ? (
@@ -352,6 +372,7 @@ export function Companion({
             ref={threadRef}
             role="log"
             aria-label="Saved conversation"
+            tabIndex={0}
             aria-live="polite"
             aria-relevant="additions text"
             aria-busy={loading || sending}
@@ -363,26 +384,26 @@ export function Companion({
             ) : null}
             {state && messages.length === 0 ? (
               <div className={styles.empty}>
-                <span className={styles.emptyMark} aria-hidden="true">
-                  <Sparkle size={17} />
-                </span>
-                <h3>A quiet place to begin.</h3>
+                <LunaMark />
+                <h3>What’s on your mind?</h3>
                 <p>
-                  Ask for a film, series, or game. Any change to your journal
-                  will wait for your confirmation.
+                  Ask about your progress, look up a rating or find a title.
+                  Your journal only changes when you confirm.
                 </p>
-                <div className={styles.prompts} aria-label="Example searches">
-                  {starterPrompts.map((prompt) => (
-                    <button
-                      className={styles.prompt}
-                      key={prompt}
-                      type="button"
-                      onClick={() => insertPrompt(prompt)}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
+                {!draft.trim() && !disabled && (
+                  <div className={styles.prompts} aria-label="Example searches">
+                    {starterPrompts.map((prompt) => (
+                      <button
+                        className={styles.prompt}
+                        key={prompt}
+                        type="button"
+                        onClick={() => insertPrompt(prompt)}
+                      >
+                        {prompt} <ArrowUpRight size={15} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : null}
             {messages.map((message) => (
@@ -391,7 +412,7 @@ export function Companion({
                 message={message}
                 onDecide={decide}
                 onTitle={onTitle}
-                busyAction={busyAction}
+                busy={busy || authExpired}
               />
             ))}
             {sending ? (
@@ -440,23 +461,24 @@ export function Companion({
                 }
               }}
               placeholder={
-                exhausted
-                  ? "Your allowance is paused"
+                disabled
+                  ? "Companion unavailable"
                   : "Ask about what to watch or play…"
               }
               maxLength={1000}
-              rows={1}
-              disabled={loading || sending || exhausted || !state}
+              rows={draft.length > 38 ? 2 : 1}
+              disabled={sending || disabled || authExpired}
               aria-describedby="companion-input-hint"
             />
             <button
               className={styles.send}
+              aria-label={sending ? "Sending…" : "Send"}
               type="submit"
               disabled={
-                !draft.trim() || loading || sending || exhausted || !state
+                !draft.trim() || busy || disabled || authExpired || !state
               }
             >
-              {sending ? "Sending…" : "Send"}
+              <ArrowUp size={21} weight="bold" aria-hidden="true" />
             </button>
             <span className={styles.srOnly} id="companion-input-hint">
               Press Enter to send. Press Shift and Enter for a new line. Your
@@ -466,9 +488,7 @@ export function Companion({
         </>
       ) : (
         <div className={styles.empty}>
-          <span className={styles.emptyMark} aria-hidden="true">
-            <Sparkle size={17} />
-          </span>
+          <LunaMark />
           <h3>Your conversation stays with your journal.</h3>
           <p>Sign in to load your saved messages and continue privately.</p>
           <button
@@ -488,12 +508,12 @@ function Message({
   message,
   onDecide,
   onTitle,
-  busyAction,
+  busy,
 }: {
   message: AssistantMessage;
   onDecide: (action: AssistantAction, decision: "confirm" | "reject") => void;
   onTitle: (titleId: string) => void;
-  busyAction: string | null;
+  busy: boolean;
 }) {
   const user = message.role === "user";
   const citations = Array.isArray(message.citations) ? message.citations : [];
@@ -514,7 +534,9 @@ function Message({
           <time dateTime={message.createdAt}>{timeLabel}</time>
         ) : null}
         {!user && message.fallback ? (
-          <span className={styles.fallbackLabel}>Catalog fallback · no AI</span>
+          <span className={styles.fallbackLabel}>
+            Search result · no AI reply
+          </span>
         ) : null}
       </div>
       <p className={styles.bubble}>{message.text}</p>
@@ -576,7 +598,7 @@ function Message({
                 <button
                   type="button"
                   className={styles.confirm}
-                  disabled={busyAction !== null}
+                  disabled={busy}
                   onClick={() => onDecide(action, "confirm")}
                 >
                   <Check size={13} aria-hidden="true" /> Confirm
@@ -584,7 +606,7 @@ function Message({
                 <button
                   type="button"
                   className={styles.reject}
-                  disabled={busyAction !== null}
+                  disabled={busy}
                   onClick={() => onDecide(action, "reject")}
                 >
                   <X size={13} aria-hidden="true" /> Dismiss
@@ -630,7 +652,7 @@ function errorText(error: unknown, fallback: string) {
   if (error instanceof LudexError) {
     if (error.status === 401 || error.status === 403)
       return "Your Ludex session has expired. Sign in again to continue.";
-    if (error.status === 429 || error.code === "allowance-exhausted")
+    if (error.code === "allowance-exhausted")
       return "Your assistant allowance is used for now. Your saved conversation is still here.";
     return error.message || fallback;
   }

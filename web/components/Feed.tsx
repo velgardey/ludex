@@ -71,7 +71,7 @@ export function Feed({
                         month: "short",
                         day: "numeric",
                       })
-                    : "Logged"}
+                    : a.occurredAt.precision === "day" ? a.occurredAt.day : "Logged"}
               </span>
               <button
                 className="icon-button"

@@ -20,9 +20,15 @@ test("follows do not grant friend progress; accepted request grants it and block
   const ah = { Authorization: `Bearer ${a.token}` },
     bh = { Authorization: `Bearer ${b.token}` };
   try {
-    const catalog = await request.get(`${api}/catalog/search`, { headers: ah });
-    const title = (await catalog.json())[0];
-    await request.post(`${api}/progress`, {
+    const catalog = await request.get(
+      `${api}/catalog/search?media=movie&text=Dune`,
+      { headers: ah },
+    );
+    const title = (await catalog.json()).find(
+      (t: { title: string }) => t.title === "Dune: Part Two",
+    );
+    expect(title).toBeDefined();
+    const progress = await request.post(`${api}/progress`, {
       headers: ah,
       data: {
         commandId: crypto.randomUUID(),
@@ -39,6 +45,8 @@ test("follows do not grant friend progress; accepted request grants it and block
         spoiler: { kind: "none" },
       },
     });
+    expect(progress.ok()).toBeTruthy();
+    expect((await progress.json()).status).toBe("accepted");
     await request.post(`${api}/social/follow`, {
       headers: bh,
       data: { targetId: a.user.id, following: true },

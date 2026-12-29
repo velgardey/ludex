@@ -234,7 +234,7 @@ export async function createApplication(
             titleId: id,
             text: z.string().max(10000),
             version: z.number().int().min(0),
-            rating: z.number().int().min(1).max(10).optional(),
+            rating: z.number().multipleOf(0.5).min(0.5).max(10).optional(),
           })
           .strict()
           .parse(body);

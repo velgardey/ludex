@@ -45,7 +45,7 @@ it("quick logging is private and does not require a rating or note", () => {
   expect(command.audience).toEqual({ kind: "private" });
   expect(command.occurredAt).toEqual({ precision: "day", day: "2026-10-06" });
 });
-it("rejects invented TV episodes and a fractional rating", () => {
+it("rejects invented TV episodes and a quarter-point rating", () => {
   expect(() =>
     buildLog({
       title,
@@ -63,9 +63,9 @@ it("rejects invented TV episodes and a fractional rating", () => {
       commandId: "x",
       runId: "r",
       day: "2026-10-06",
-      rating: "4.5",
+      rating: "4.25",
     }),
-  ).toThrow("whole number");
+  ).toThrow("half points");
 });
 it("game story completion is explicit and does not invent achievements or a playtime", () => {
   const c = buildLog({
@@ -135,4 +135,14 @@ it("a user-started timer estimates whole minutes and never a completion", () => 
   expect(timerMinutes(1000, 121000)).toBe(2);
   expect(timerMinutes(null, 121000)).toBeUndefined();
   expect(timerMinutes(121000, 1000)).toBeUndefined();
+});
+
+it("includes final session time and rejects impossible calendar dates", () => {
+  const log = {
+    title: { id: "g", title: "Game", media: "game" as const, providerIds: {} },
+    kind: "story-completed" as const, commandId: "x", runId: "r",
+    day: "2024-02-29", minutes: "37",
+  };
+  expect(buildLog(log).change).toMatchObject({ minutes: 37 });
+  expect(() => buildLog({ ...log, day: "2025-02-29" })).toThrow("valid date");
 });

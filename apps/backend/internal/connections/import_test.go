@@ -60,3 +60,13 @@ func TestSealedCredentialsAreAuthenticated(t *testing.T) {
 		t.Fatal("tampered ciphertext accepted")
 	}
 }
+
+func TestCSVHalfPoints(t *testing.T) {
+	rows, err := ParseCSV(strings.NewReader("title,rating\nExample,8.5\n"), "csv")
+	if err != nil || len(rows) != 1 || rows[0].Rating != 8.5 {
+		t.Fatalf("half-point import = %#v, %v", rows, err)
+	}
+	if _, err := ParseCSV(strings.NewReader("title,rating\nExample,8.25\n"), "csv"); err == nil {
+		t.Fatal("accepted quarter-point rating")
+	}
+}

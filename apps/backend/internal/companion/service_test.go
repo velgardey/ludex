@@ -75,7 +75,7 @@ func TestMessageWithoutAzureUsesOnlyCallerLibraryAndPersistsFallback(t *testing.
 			if actor != userID {
 				t.Fatalf("library loader actor = %q, want current user %q", actor, userID)
 			}
-			return []LibraryRecord{{TitleID: "dune", Title: "Dune", Media: "movie", State: "completed", Version: 4, Rating: intPtr(9), Note: "Loved the desert scenes."}}, nil
+			return []LibraryRecord{{TitleID: "dune", Title: "Dune", Media: "movie", State: "completed", Version: 4, Rating: ratingPtr(9.5), Note: "Loved the desert scenes."}}, nil
 		},
 	})
 
@@ -92,7 +92,7 @@ func TestMessageWithoutAzureUsesOnlyCallerLibraryAndPersistsFallback(t *testing.
 	if result.Status != "fallback" || !result.AssistantMessage.Fallback {
 		t.Fatalf("fallback status/message = %q/%t, want fallback/true", result.Status, result.AssistantMessage.Fallback)
 	}
-	if !strings.Contains(result.AssistantMessage.Text, "Dune") || !strings.Contains(result.AssistantMessage.Text, "9/10") {
+	if !strings.Contains(result.AssistantMessage.Text, "Dune") || !strings.Contains(result.AssistantMessage.Text, "9.5/10") {
 		t.Fatalf("fallback text = %q, want caller-owned Dune rating", result.AssistantMessage.Text)
 	}
 	if strings.Contains(first.Body.String(), "other user's secret") {
@@ -284,7 +284,7 @@ func TestAzureResponsesCallIsBoundedAndCitationsAreFiltered(t *testing.T) {
 		if actor != userID {
 			return nil, errors.New("wrong actor")
 		}
-		return []LibraryRecord{{TitleID: "dune", Title: "Dune", Media: "movie", State: "completed", Version: 4, Rating: intPtr(9)}}, nil
+		return []LibraryRecord{{TitleID: "dune", Title: "Dune", Media: "movie", State: "completed", Version: 4, Rating: ratingPtr(9)}}, nil
 	}))
 	response := doJSON(t, handler, http.MethodPost, "/api/assistant/messages", userID, map[string]any{
 		"text": "What did I rate Dune?", "requestId": "cloud-request-1",
@@ -558,7 +558,7 @@ func responseServer(t *testing.T, output string) *httptest.Server {
 	}))
 }
 
-func intPtr(value int) *int { return &value }
+func ratingPtr(value float64) *float64 { return &value }
 
 type unavailableCatalog struct{}
 

@@ -1,3 +1,9 @@
-.env*
-.local
+# Send only production sources and embedded migrations to the builder.
+**
+!go.mod
+!go.sum
+!cmd/ludex/*.go
+!internal/**/*.go
+!db/*.go
+!db/migrations/*.sql
 **/*_test.go

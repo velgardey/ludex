@@ -1,22 +1,27 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
+  Eye, EyeSlash, ArrowRight,
   ArrowDown,
   ArrowUp,
   Check,
   Plus,
   Trash,
-  LockSimple,
+  LockSimple, Users, GlobeHemisphereWest, Star, CalendarBlank, CaretLeft, CaretRight,
 } from "@phosphor-icons/react";
-import type { CatalogHit, LibraryItem, Showcase } from "@ludex/client";
+import type { LudexClient, CatalogHit, LibraryItem, Showcase } from "@ludex/client";
 import { nextUnwatched } from "../commands";
-import { Modal, Artwork } from "./Primitives";
+import { Modal, ArtworkEnabled, Artwork } from "./Primitives";
+import log from "./LogForm.module.css";
+
 export function AuthForm({
+  initialMode = "signup",
   open,
   onClose,
   onSubmit,
   busy,
 }: {
+  initialMode?: "signup" | "login";
   open: boolean;
   onClose: () => void;
   onSubmit: (
@@ -30,172 +35,168 @@ export function AuthForm({
   ) => Promise<void>;
   busy: boolean;
 }) {
-  const [mode, setMode] = useState<"signup" | "login">("signup"),
-    [error, setError] = useState("");
-  const [authConfig, setAuthConfig] = useState<{
-    googleEnabled: boolean;
-    localEnabled: boolean;
-  } | null>(null);
+  const [mode, setMode] = useState(initialMode);
+  const [error, setError] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [config, setConfig] = useState<{googleEnabled: boolean; localEnabled: boolean} | null>();
+  const [retry, setRetry] = useState(0);
+  const art = useContext(ArtworkEnabled);
+  const [invite, setInvite] = useState<string>();
+  const inviteCode = invite ?? (config?.localEnabled ? "LUDEX-LOCAL-BETA" : "");
+  const signup = mode === "signup";
+  const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
   useEffect(() => {
     if (!open) return;
-    const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
-    fetch(`${api}/auth/config`, { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setAuthConfig)
-      .catch(() => setAuthConfig(null));
-  }, [open]);
+    const controller = new AbortController();
+    fetch(api + "/auth/config", { credentials: "include", signal:controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(value => { if (!controller.signal.aborted) setConfig(value); })
+      .catch(() => { if (!controller.signal.aborted) setConfig(null); });
+    return () => controller.abort();
+  }, [open, retry, api]);
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={mode === "signup" ? "Your stories belong here." : "Welcome back."}
-      description="Create your journal and find your people."
-    >
-      {authConfig?.googleEnabled && (
-        <div className="form-stack">
-          <label>
-            Beta invitation
-            <input
-              id="google-invite"
-              placeholder="Only needed when joining"
-              autoComplete="off"
-            />
-          </label>
-          <button
-            className="button-primary"
-            onClick={() => {
-              const code =
-                (document.getElementById("google-invite") as HTMLInputElement)
-                  ?.value ?? "";
-              const api =
-                process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
-              const form = document.createElement("form");
-              form.method = "POST";
-              form.action = `${api}/auth/google/start`;
-              const input = document.createElement("input");
-              input.type = "hidden";
-              input.name = "inviteCode";
-              input.value = code;
-              form.append(input);
-              document.body.append(form);
-              form.submit();
-              form.remove();
-            }}
-          >
-            Continue with Google
-          </button>
-          {authConfig.localEnabled && (
-            <small>Local development sign-in is also available below.</small>
-          )}
+    <Modal open={open} onClose={onClose}
+      title={signup ? "Join Ludex" : "Welcome back"}
+      description={signup ? "Create your film, TV and game journal." : "Sign in to pick up where you left off."}>
+      <div className="entry-pass">
+        {art && <div key={mode} className="ticket-art" aria-hidden />}
+        <div role="group" aria-label="Account access" className="pass-tabs">
+          {(["login","signup"] as const).map(tab =>
+            <button key={tab} type="button" aria-pressed={mode === tab} disabled={busy}
+              onClick={() => { if (tab !== mode) { setVisible(false); setError(""); setMode(tab); } }}>
+              {tab === "login" ? "Sign in" : "Sign up"}
+            </button>)}
         </div>
-      )}
-      {authConfig?.localEnabled !== false && (
-        <form
-          className="form-stack"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError("");
-            const f = new FormData(e.currentTarget);
-            try {
-              await onSubmit(mode, {
-                email: String(f.get("email")),
-                password: String(f.get("password")),
-                displayName: String(f.get("displayName") ?? ""),
-                inviteCode: String(f.get("inviteCode") ?? ""),
-              });
-              onClose();
-            } catch (err) {
-              setError(
-                err instanceof Error
-                  ? err.message
-                  : "Sign-in failed. Try again.",
-              );
-            }
-          }}
-        >
-          {mode === "signup" && (
-            <label>
-              Your name
-              <input
-                name="displayName"
-                required
-                placeholder="What should we call you?"
-                autoComplete="nickname"
-              />
-            </label>
-          )}
-          <label>
-            Email
-            <input
-              name="email"
-              type="email"
-              required
-              placeholder="you@example.com"
-              autoComplete="email"
-            />
-          </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              minLength={mode === "signup" ? 12 : 1}
-              required
-              placeholder={
-                mode === "signup" ? "At least 12 characters" : "Your password"
+        {config === undefined ? <p role="status">Loading sign-in options…</p>
+          : !config?.localEnabled && !config?.googleEnabled ?
+            <p role="alert">Couldn’t load sign-in options. <button className="text-button" onClick={() => {setConfig(undefined);setRetry(n=>n+1);}}>Retry</button></p>
+          : <><form className="form-stack" method="post"
+            onSubmit={async e => {
+              e.preventDefault();
+              if (busy || !config.localEnabled) return;
+              setError("");
+              const f = new FormData(e.currentTarget);
+              try {
+                await onSubmit(mode, {
+                  email: String(f.get("email")).trim(), password: String(f.get("password")),
+                  displayName: String(f.get("displayName") ?? "").trim(),
+                  inviteCode: String(f.get("inviteCode") ?? "").trim(),
+                });
+                onClose();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Sign-in failed. Try again.");
               }
-              autoComplete={
-                mode === "signup" ? "new-password" : "current-password"
-              }
-            />
-          </label>
-          {mode === "signup" && (
-            <label>
-              Invite code
-              <input
-                name="inviteCode"
-                required
-                placeholder="Your beta invitation"
-                defaultValue="LUDEX-LOCAL-BETA"
-              />
-              <small>
-                Local development invitation. Cloud invitations are configured
-                separately.
-              </small>
-            </label>
-          )}
-          {error && (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="button full" disabled={busy}>
-            {busy
-              ? "Opening your journal…"
-              : mode === "signup"
-                ? "Create my journal"
-                : "Sign in"}
-          </button>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => setMode(mode === "signup" ? "login" : "signup")}
-          >
-            {mode === "signup"
-              ? "Already have a journal? Sign in"
-              : "New here? Create a journal"}
-          </button>
-        </form>
-      )}
+            }}>
+            {signup && <div className="pass-extra">
+              {config.localEnabled && <label>Your name<input name="displayName" required placeholder="Display name" autoComplete="nickname" /></label>}
+              <label>Invite code<input form={config.localEnabled ? undefined : "google-auth"} name="inviteCode" required placeholder="Beta invitation" autoComplete="off"
+                value={inviteCode} onChange={e => setInvite(e.target.value)} /></label>
+            </div>}
+            {config.localEnabled && <>
+              <label>Email<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label>
+              <div className="pass-password">
+                <label>Password<input key={mode} name="password" required type={visible ? "text" : "password"}
+                  minLength={signup ? 12 : 1} placeholder={signup ? "At least 12 characters" : "Your password"}
+                  autoComplete={signup ? "new-password" : "current-password"} /></label>
+                <button type="button" className="icon-button" aria-label={visible ? "Hide password" : "Show password"} onClick={()=>setVisible(!visible)}>
+                  {visible ? <EyeSlash size={20}/> : <Eye size={20}/>}
+                </button>
+              </div>
+              {error && <p role="alert" className="form-error">{error}</p>}
+              <button className="button full" disabled={busy}>
+                {busy ? "Opening your journal…" : signup ? "Create my journal" : "Sign in to Ludex"}<ArrowRight size={18}/>
+              </button>
+            </>}
+            {config.googleEnabled && <button form="google-auth" disabled={busy || (signup && !inviteCode.trim())} className="button secondary full">Continue with Google</button>}
+          </form>
+          {config.googleEnabled && <form hidden id="google-auth" method="post" action={api + "/auth/google/start"}>
+            {signup && config.localEnabled && <input type="hidden" name="inviteCode" value={inviteCode.trim()} />}
+          </form>}</>}
+      </div>
     </Modal>
   );
 }
+
+function localDay(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+function JournalDate() {
+  const [day, setDay] = useState("");
+  const [month, setMonth] = useState<Date>();
+  const now = new Date();
+  const today = localDay(now);
+  const yesterday = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const current = month ?? now;
+  const year = current.getFullYear();
+  const index = current.getMonth();
+  const firstDay = new Date(year, index, 1).getDay();
+  const count = new Date(year, index + 1, 0).getDate();
+  const choose = (value: string) => {
+    setDay(value);
+    setMonth(undefined);
+  };
+  return (
+    <div className={log.date} onKeyDown={e => {
+      if (month && e.key === "Escape") {
+        e.stopPropagation();
+        setMonth(undefined);
+      }
+    }}>
+      <div className={log.caption}>
+        <label htmlFor="log-day">Journal date</label>
+        <span>{day ? "Backdate entry" : "Current time"}</span>
+      </div>
+      <div className={log.dateBar}>
+        <div className={log.quick} role="group" aria-label="Quick date">
+          <button type="button" aria-pressed={!day} onClick={() => choose("")}>Now</button>
+          <button type="button" aria-pressed={day === yesterday} onClick={() => choose(yesterday)}>Yesterday</button>
+        </div>
+        <div className={log.dateInput}>
+          <input id="log-day" name="day" type="date" max={today} value={day}
+            onChange={e => choose(e.target.value)} />
+          <button type="button" aria-label="Choose date" aria-expanded={!!month}
+            onClick={() => setMonth(month ? undefined : day ? new Date(day + "T12:00:00") : now)}>
+            <CalendarBlank size={21} weight="duotone" />
+          </button>
+        </div>
+      </div>
+      {month && <div className={log.calendar} role="group" aria-label="Journal calendar">
+        <div className={log.month}>
+          <button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(year, index - 1, 1))}><CaretLeft /></button>
+          <strong aria-live="polite">{month.toLocaleDateString("en", { month: "long", year: "numeric" })}</strong>
+          <button type="button" aria-label="Next month" disabled={new Date(year, index + 1, 1) > now}
+            onClick={() => setMonth(new Date(year, index + 1, 1))}><CaretRight /></button>
+        </div>
+        <div className={log.days}>
+          {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(label => <span key={label}>{label}</span>)}
+          {Array.from({ length: count }, (_, i) => {
+            const value = localDay(new Date(year, index, i + 1));
+            return <button type="button" key={value}
+              style={i === 0 ? { gridColumnStart: firstDay + 1 } : undefined}
+              disabled={value > today} aria-label={value} aria-current={value === today ? "date" : undefined}
+              aria-pressed={day === value} onClick={() => choose(value)}>{i + 1}</button>;
+          })}
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+const audiences = [
+  ["private", "Only me", LockSimple, "Only you can see this."],
+  ["friends", "Friends", Users, "Visible to your friends."],
+  ["public", "Public", GlobeHemisphereWest, "Anyone can see this."],
+] as const;
+
 export function LogForm({
-  title,
+  title: summary,
+  client,
   item,
   onClose,
   onSubmit,
 }: {
+  client: LudexClient;
   title: CatalogHit;
   item?: LibraryItem;
   onClose: () => void;
@@ -206,10 +207,43 @@ export function LogForm({
     audience: "private" | "public" | "friends";
     episodeId?: string;
     complete?: boolean;
+    day?: string;
   }) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [rating, setRating] = useState(0);
+  const [audience, setAudience] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const [details, setDetails] = useState<CatalogHit | null>();
+  const needsEpisodes = summary.media === "show" && !summary.episodes?.length;
+  useEffect(() => {
+    if (!needsEpisodes) return;
+    let active = true;
+    client.getTitle(summary.id).then(
+      value => { if (active) setDetails(value); },
+      () => { if (active) setDetails(null); },
+    );
+    return () => { active = false; };
+  }, [needsEpisodes, client, summary.id, retry]);
+  if (needsEpisodes && !details?.episodes?.length) {
+    return (
+      <Modal open onClose={onClose} title="Log an episode" description={summary.title}>
+        <p role="status">
+          {details === undefined ? "Loading episodes…" : details === null
+            ? "Could not load episodes."
+            : "There are no episodes to log for this series yet."}
+        </p>
+        {details === null && (
+          <button className="button" onClick={() => { setDetails(undefined); setRetry(n => n + 1); }}>
+            Try again
+          </button>
+        )}
+      </Modal>
+    );
+  }
+  const title = details ?? summary;
+  const rewatch = title.media === "movie" && item?.runs.some(run => run.movieViewed);
   return (
     <Modal
       open
@@ -221,136 +255,153 @@ export function LogForm({
             ? "Log a game session"
             : "Log a film"
       }
-      description="A moment for your journal. Share only what you choose."
+      description={title.title}
     >
-      <div className="form-title">
-        <Artwork title={title} />
-        <div>
-          <h3>{title.title}</h3>
-          <p>
-            {title.year} ·{" "}
-            {title.media === "game"
-              ? "Game"
-              : title.media === "show"
-                ? "Series"
-                : "Film"}
-          </p>
-        </div>
-      </div>
-      <form
-        className="form-stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError("");
-          const f = new FormData(e.currentTarget);
-          try {
-            await onSubmit({
-              note: String(f.get("note") ?? ""),
-              rating: f.get("rating") ? Number(f.get("rating")) : undefined,
-              minutes: Number(f.get("minutes") ?? 60),
-              audience: f.get("audience") as "private" | "public" | "friends",
-              episodeId: String(f.get("episodeId") ?? "") || undefined,
-              complete: f.get("complete") === "on",
-            });
-            onClose();
-          } catch (err) {
-            setError(
-              err instanceof Error
-                ? err.message
-                : "Could not save your log. Try again.",
-            );
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {title.media === "show" && (
-          <label>
-            Episode
-            <select
-              name="episodeId"
-              defaultValue={nextUnwatched(
-                title,
-                item?.runs[0]?.watchedEpisodeIds ?? [],
-                item?.runs[0]?.skippedEpisodeIds ?? [],
-              )}
-            >
-              {title.episodes?.map((e) => (
-                <option
-                  value={e.id}
-                  key={e.id}
-                  disabled={
-                    !e.releasedAt || e.releasedAt > new Date().toISOString()
-                  }
-                >
-                  S{e.season ?? 1} · E{e.number ?? e.order} ·{" "}
-                  {e.title ?? "Episode"}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {title.media === "game" && (
-          <div className="form-row">
-            <label>
-              Session length
-              <input
-                name="minutes"
-                type="number"
-                min={1}
-                max={1440}
-                defaultValue={60}
-              />
-              <small>Minutes, entered by you</small>
-            </label>
-            <label className="checkbox-label">
-              <input name="complete" type="checkbox" /> Story completed
-            </label>
+      <div className={log.log}>
+        <div className={log.feature}>
+          <div className={log.poster} aria-hidden="true">
+            <Artwork title={title} />
           </div>
-        )}
-        <div className="form-row">
-          <label>
-            Rating <span className="optional">optional</span>
-            <select name="rating" defaultValue="">
-              <option value="">No rating</option>
-              {Array.from({ length: 10 }, (_, i) => (
-                <option key={i} value={i + 1}>
-                  {i + 1} / 10
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Audience
-            <select name="audience" defaultValue="private">
-              <option value="private">Only me</option>
-              <option value="public">Public</option>
-              <option value="friends">Friends</option>
-            </select>
-          </label>
+          <div>
+            <p className={log.meta}>{[
+              title.media === "game" ? "Game" : title.media === "show" ? "Series" : "Film",
+              title.year,
+              title.runtimeMinutes ? `${title.runtimeMinutes} min` : undefined,
+            ].filter(Boolean).join(" · ")}</p>
+            <h3>{title.title}</h3>
+            {rewatch && <p className={log.rewatch}>This rewatch gets its own journal entry.</p>}
+          </div>
         </div>
-        <label>
-          Your note <span className="optional">optional</span>
-          <textarea
-            name="note"
-            placeholder="What stayed with you?"
-            maxLength={4000}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        <button disabled={busy} className="button full">
-          <Check size={17} />
-          {busy ? "Saving…" : "Save to journal"}
-        </button>
-        <p className="form-footnote">
-          <LockSimple size={13} /> Private unless you choose to share.
-        </p>
-      </form>
+        <form
+          className={log.form}
+          aria-busy={busy}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy) return;
+            setBusy(true);
+            setError("");
+            const f = new FormData(e.currentTarget);
+            try {
+              await onSubmit({
+                note: String(f.get("note") ?? ""),
+                rating: rating || undefined,
+                day: String(f.get("day") ?? "") || undefined,
+                minutes: Number(f.get("minutes")),
+                audience: f.get("audience") as "private" | "public" | "friends",
+                episodeId: String(f.get("episodeId") ?? "") || undefined,
+                complete: f.get("complete") === "on",
+              });
+              onClose();
+            } catch (err) {
+              setError(
+                err instanceof Error
+                  ? err.message
+                  : "Could not save your log. Try again.",
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {title.media === "show" && (
+            <label className={log.field}>
+              Episode
+              <select
+                name="episodeId"
+                required
+                defaultValue={nextUnwatched(
+                  title,
+                  item?.runs[0]?.watchedEpisodeIds ?? [],
+                  item?.runs[0]?.skippedEpisodeIds ?? [],
+                )}
+              >
+                {title.episodes?.map((e) => (
+                  <option
+                    value={e.id}
+                    key={e.id}
+                    disabled={
+                      !e.releasedAt || e.releasedAt > new Date().toISOString()
+                    }
+                  >
+                    S{e.season ?? 1} · E{e.number ?? e.order} ·{" "}
+                    {e.title ?? "Episode"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {title.media === "game" && (
+            <div className={log.row}>
+              <label className={log.field}>
+                Session length
+                <input
+                  name="minutes"
+                  type="number"
+                  min={0}
+                  required
+                  max={1440}
+                  defaultValue={60}
+                />
+                <small>Minutes · 0 if already logged</small>
+              </label>
+              <label className={log.complete}>
+                <input name="complete" type="checkbox" /> Story completed
+              </label>
+            </div>
+          )}
+          <JournalDate />
+          <div className={log.score}>
+            <div className={log.caption}>
+              <label htmlFor="log-score">Rating</label>
+              <span className={log.readout}>
+                {rating > 0 && <button type="button" onClick={() => setRating(0)}>Clear rating</button>}
+                <Star weight="fill" size={18} aria-hidden />
+                <strong key={rating}>{rating || "Unrated"}</strong>
+                {rating > 0 && " / 10"}
+              </span>
+            </div>
+            <div className={log.slider}>
+              <div className={log.track} aria-hidden="true">
+                <div className={log.fill} style={{ width: `${rating * 10}%` }} />
+                <div className={log.thumb} style={{ left: `${rating * 10}%` }} />
+              </div>
+              <input id="log-score" name="rating" type="range" min={0} max={10} step={0.5}
+                aria-valuetext={rating ? `${rating} out of 10` : "Unrated"}
+                value={rating} onChange={e => setRating(e.target.valueAsNumber)} />
+            </div>
+            <div className={log.ticks} aria-hidden="true">
+              {[0, 2, 4, 6, 8, 10].map(n => <span key={n}>{n}</span>)}
+            </div>
+          </div>
+          <fieldset className={log.sharing}>
+            <legend>Audience</legend>
+            <div className={log.switch}>
+              <div aria-hidden="true" className={log.indicator} style={{ translate: `${audience * 100}% 0` }} />
+              {audiences.map(([value, label, Icon], index) =>
+                <label key={value}>
+                  <input type="radio" name="audience" value={value}
+                    checked={audience === index} onChange={() => setAudience(index)} />
+                  <span><Icon size={17} weight={audience === index ? "fill" : "regular"} aria-hidden />{label}</span>
+                </label>
+              )}
+            </div>
+            <small role="status">{audiences[audience][3]}</small>
+          </fieldset>
+          <label className={log.field}>
+            <span>Your note <small>optional</small></span>
+            <textarea name="note" placeholder="What stayed with you?" rows={3} maxLength={4000} />
+          </label>
+          {error && (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          )}
+          <button disabled={busy} className="button full">
+            <Check size={17} />
+            {busy ? "Saving…" : "Save to journal"}
+          </button>
+        </form>
+      </div>
     </Modal>
   );
 }

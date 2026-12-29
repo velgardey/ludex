@@ -58,12 +58,9 @@ export default function Auth() {
       contentContainerStyle={[styles.content, { paddingTop: 32 }]}
     >
       <Heading
-        context="For every story you want to keep."
-        title="Remember what moves you."
+        title="Sign in to Ludex"
+        context="Creating an account? Enter your invitation code first."
       />
-      <Text variant="bodyLarge" style={{ marginBottom: 24 }}>
-        A private journal first. Share an experience when you choose.
-      </Text>
       <TextInput
         label="Invitation code (new accounts)"
         value={invite}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"ludex/backend/db"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -24,11 +26,10 @@ func New(db *pgxpool.Pool, cfg Config) *App {
 	if cfg.SessionCookieName == "" {
 		cfg.SessionCookieName = "ludex_session"
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		// Cursor signatures become process-local but stay unpredictable when the
-		// operating-system random source is available again.
-		key = []byte(fmt.Sprintf("%p:%d", db, time.Now().UnixNano()))
+	key := append([]byte(nil), cfg.CursorSigningKey...)
+	if len(key) == 0 {
+		key = make([]byte, 32)
+		rand.Read(key)
 	}
 	return &App{db: db, cfg: cfg, httpClient: client, cursorKey: key}
 }
@@ -69,7 +70,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if r.Method == http.MethodGet && (path == "/health" || path == "/preview" || path == "/auth/config" || path == "/catalog/search" || path == "/catalog/title") {
+	if r.Method == http.MethodGet && (path == "/health" || path == "/preview" || path == "/auth/config" || path == "/catalog/browse" || path == "/catalog/search" || path == "/catalog/title") {
 		a.handlePublicRead(w, r, path)
 		return
 	}
@@ -223,7 +224,7 @@ func apiPath(path string) string {
 func knownRoute(path, method string) bool {
 	key := method + " " + path
 	switch key {
-	case "GET /health", "GET /preview", "GET /auth/config", "GET /catalog/search", "GET /catalog/title",
+	case "GET /health", "GET /preview", "GET /auth/config", "GET /catalog/browse", "GET /catalog/search", "GET /catalog/title",
 		"POST /auth/signup", "POST /auth/login", "POST /auth/logout", "GET /auth/me",
 		"GET /auth/google/start", "POST /auth/google/start", "GET /auth/google/callback", "GET /auth/google/native/challenge", "POST /auth/google/native", "POST /auth/google/native/start", "POST /auth/google/native/exchange",
 		"GET /library", "POST /progress", "POST /library/edit", "POST /progress/correct",
@@ -256,7 +257,7 @@ func (a *App) originAllowed(origin string) bool {
 		return true
 	}
 	for _, allowed := range a.cfg.AllowedOrigins {
-		if origin == strings.TrimRight(allowed, "/") {
+		if origin == strings.TrimRight(strings.TrimSpace(allowed), "/") {
 			return true
 		}
 	}
@@ -334,11 +335,20 @@ func respond(w http.ResponseWriter, value any, err error) {
 func (a *App) handlePublicRead(w http.ResponseWriter, r *http.Request, path string) {
 	switch path {
 	case "/health":
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if !db.Ready(ctx, a.db) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "authMode": "google", "cloudVerified": false})
 	case "/auth/config":
-		writeJSON(w, http.StatusOK, map[string]any{"googleEnabled": a.cfg.GoogleWebClientID != "" || a.cfg.GoogleAndroidClientID != "", "localEnabled": a.isDevelopment(), "googleStartUrl": "/api/auth/google/start"})
+		writeJSON(w, http.StatusOK, map[string]any{"googleEnabled": a.cfg.GoogleWebClientID != "" && a.cfg.GoogleWebClientSecret != "" && a.cfg.RedirectURI != "", "localEnabled": a.isDevelopment(), "googleStartUrl": "/api/auth/google/start"})
 	case "/preview":
 		writeProblem(w, problem(http.StatusServiceUnavailable, "preview-unavailable"))
+	case "/catalog/browse":
+		value, err := a.browseCatalog(r.Context(), r.URL.Query())
+		respond(w, value, err)
 	case "/catalog/search":
 		value, err := a.searchCatalog(r.Context(), r.URL.Query())
 		respond(w, value, err)

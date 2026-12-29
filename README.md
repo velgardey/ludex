@@ -4,6 +4,14 @@ An Android-first journal for films, series and games, with a companion website, 
 
 The current product API is Go + PostgreSQL in `apps/backend`. It uses direct Google OAuth and app-owned sessions, pgx typed SQL, durable progress commands and a separate import worker. Stage A's TypeScript/SQLite API remains available as a recovery/reference implementation; its tests are separate from Go integration tests.
 
+For Render, use the [single-origin deployment guide](docs/operations/render.md) and the root Dockerfile.
+
+For release checks see the [Go and web deployment guide](docs/operations/go-beta.md),
+[browser tests](docs/operations/browser-tests.md), [ranking model](docs/recommendations.md)
+and [product review](docs/research/journal-review.md). The existing Azure template
+targets the older stack. Use `pnpm build:release` with an explicit HTTPS API URL
+when preparing a web deployment.
+
 ## Workspace after cleanup
 
 Development toolchains and generated caches were removed at the user's request on 7 October 2026. Source, lockfiles, environment templates and design evidence remain; install dependencies before using the commands below. The public GitHub repository and prerelease retain the source and latest build artifacts. See [cleanup and recovery](docs/operations/cleanup-and-recovery.md) for backup and restoration details.
@@ -37,3 +45,7 @@ go vet ./...
 Android bundle: `pnpm --filter @ludex/mobile export`. Bundle success does not prove Google device sign-in or a store-ready release.
 
 See [operations](docs/operations/go-beta.md), [credential setup](docs/setup/credentials.md), [runtime routes](api/routes.md), [product](PRODUCT.md), and [design](DESIGN.md). Provider keys belong only in ignored server env files. No secrets are bundled into static output.
+
+## Recommendations and browser testing
+
+The web library learns from ratings, likes and completed entries to rank planned titles locally. See [how to train and evaluate the ranker](docs/recommendations.md), [offline browser test setup](docs/operations/browser-tests.md) and [product review and follow-up work](docs/research/journal-review.md).

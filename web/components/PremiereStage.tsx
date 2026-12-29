@@ -43,20 +43,20 @@ export function PremiereStage({ mode, catalog, onTitle, onAction, artEnabled }: 
   const titles = catalog.slice(0, 3);
   return <section ref={root} className={`premiere-stage premiere-${mode}`} aria-label={mode === "feed" ? "Your social journal" : "Discover stories"}>
     <div className="premiere-screen" aria-hidden="true">
-      {artEnabled && <Image className="premiere-art" src="/art/premiere.webp" alt="" fill unoptimized sizes="(max-width:760px) 100vw, 430px" priority />}
+      {artEnabled && <Image className="premiere-art" src={mode === "feed" ? "/art/premiere.webp" : "/art/club.webp"} alt="" fill unoptimized sizes="(max-width:760px) 100vw, 430px" priority />}
       <span className="screen-corner corner-tl" /><span className="screen-corner corner-tr" /><span className="screen-corner corner-bl" /><span className="screen-corner corner-br" />
     </div>
     <div className="premiere-shade" />
     <div className="premiere-copy">
-      <h1>{mode === "feed" ? <>A life<br />in stories<span>.</span></> : <>Follow your<br />curiosity<span>.</span></>}</h1>
-      <p>{mode === "feed" ? "A new episode. A final boss. See what your people are into." : "Films, series and games. Find something worth staying up for."}</p>
-      <button className="premiere-action" onClick={onAction}>{mode === "feed" ? "Log your next moment" : "Find your next obsession"}<ArrowUpRight size={19} /></button>
+      <h1>{mode === "feed" ? <>A life<br /><em>in stories</em><span>.</span></> : <>Follow your<br /><em>curiosity</em><span>.</span></>}</h1>
+      <p>{mode === "feed" ? "Keep track of what you watch and play." : "Find a film, series or game for tonight."}</p>
+      <button className="premiere-action" onClick={onAction}>{mode === "feed" ? "Add a journal entry" : "Search the catalog"}<ArrowUpRight size={19} /></button>
     </div>
     <div className="premiere-posters" aria-label="Explore the catalog">
       {titles.map((title, index) => <button className="premiere-poster" key={title.id} aria-label={title.title} onClick={() => onTitle(title)} style={{ "--poster-angle": `${(index - 1) * 11}deg`, "--poster-rise": `${index === 1 ? -15 : 0}px` } as CSSProperties}>
         <motion.span className="premiere-poster-inner" whileHover={reduced ? undefined : { y: -10, scale: 1.08 }} whileTap={reduced ? undefined : { scale: 0.96 }} transition={{ type: "spring", stiffness: 420, damping: 27 }}><Artwork title={title} /><span className="premiere-poster-arrow"><ArrowUpRight size={17} /></span></motion.span>
       </button>)}
     </div>
-    <div className="premiere-bottom"><span><FilmSlate size={16} /> Films</span><span><Television size={16} /> Series</span><span><GameController size={16} /> Games</span><span className="premiere-edition">After hours, together.</span></div>
+    <div className="premiere-bottom"><span><FilmSlate size={16} /> Films</span><span><Television size={16} /> Series</span><span><GameController size={16} /> Games</span><span className="premiere-edition">After hours</span></div>
   </section>;
 }

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { LudexError } from "@ludex/client";
+import { ListTransfer } from "./ListTransfer";
+import { LudexError, type LudexClient } from "@ludex/client";
 import type { CatalogHit } from "@ludex/domain";
 import {
   createConnectionsClient,
@@ -18,7 +19,7 @@ import {
 import styles from "./Connections.module.css";
 
 type Props = {
-  client: ConnectionsRequest;
+  client: ConnectionsRequest & Pick<LudexClient, "saveCollection" | "searchCatalog">;
   signedIn: boolean;
   sessionKey: string | null;
   catalog?: CatalogHit[];
@@ -377,8 +378,8 @@ function ConnectionsContent({ client, signedIn, sessionKey, catalog = [], onSign
               />
               <SourceCard
                 name="Trakt"
-                detail={capabilities.trakt ? "Connection available" : "Not supported yet"}
-                active={!!capabilities.trakt}
+                detail={capabilities.trakt ? "Connection available" : "JSON list export supported"}
+                active
               />
             </div>
           ) : (
@@ -391,6 +392,10 @@ function ConnectionsContent({ client, signedIn, sessionKey, catalog = [], onSign
 
           {currentOwner ? (
             <div className={styles.sections}>
+              <details className={styles.importSection}>
+                <summary>Import list · Letterboxd, IMDb, Trakt & CSV</summary>
+                <ListTransfer client={client} catalog={catalog} />
+              </details>
               <section className={styles.reviewSection} aria-labelledby="capture-heading">
                 <div className={styles.sectionHeading}>
                   <div>

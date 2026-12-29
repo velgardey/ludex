@@ -26,7 +26,7 @@ type LibraryRecord struct {
 	Media   string          `json:"media"`
 	State   string          `json:"state"`
 	Version int             `json:"version"`
-	Rating  *int            `json:"rating,omitempty"`
+	Rating  *float64        `json:"rating,omitempty"`
 	Liked   *bool           `json:"liked,omitempty"`
 	Note    string          `json:"note,omitempty"`
 	Runs    json.RawMessage `json:"runs,omitempty"`

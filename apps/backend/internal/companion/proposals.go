@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"ludex/backend/internal/ratings"
+
 	"github.com/google/uuid"
 	"ludex/backend/internal/catalog"
 )
@@ -31,7 +33,7 @@ type progressCommand struct {
 	BaseVersion int            `json:"baseVersion"`
 	Change      progressChange `json:"change"`
 	OccurredAt  dateValue      `json:"occurredAt"`
-	Rating      *int           `json:"rating,omitempty"`
+	Rating      *float64       `json:"rating,omitempty"`
 	Liked       *bool          `json:"liked,omitempty"`
 	Note        string         `json:"note,omitempty"`
 	Audience    struct {
@@ -136,7 +138,7 @@ func validateProgressCommand(command progressCommand, records map[string]Library
 	if command.Audience.Kind != "private" || command.Spoiler.Kind != "none" {
 		return errors.New("assistant proposals must be private and non-spoiling")
 	}
-	if command.Rating != nil && (*command.Rating < 1 || *command.Rating > 10) {
+	if command.Rating != nil && !ratings.Valid(*command.Rating) {
 		return errors.New("rating is outside the accepted range")
 	}
 	if len(command.Note) > 4000 {
@@ -160,7 +162,7 @@ func validateProgressCommand(command progressCommand, records map[string]Library
 			return errors.New("invalid game session action")
 		}
 	case "story-completed":
-		if record.Media != "game" || !validUUID(change.RunID) {
+		if change.Minutes != nil || record.Media != "game" || !validUUID(change.RunID) {
 			return errors.New("invalid story completion action")
 		}
 	case "session-started", "session-ended":

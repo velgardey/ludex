@@ -289,3 +289,79 @@ func TestLibraryDocumentIncludesBoundedRunProgress(t *testing.T) {
 		t.Fatalf("run summary was not bounded; document has %d runes", got)
 	}
 }
+
+func TestJournalShortcutsFilterBeforeRankingAndSummarizeRuns(t *testing.T) {
+	var records []LibraryRecord
+	for i := 0; i < 20; i++ {
+		records = append(records, LibraryRecord{TitleID: itoa(i), Title: "Unrelated", State: "paused", Media: "movie"})
+	}
+	records = append(records,
+		LibraryRecord{TitleID: "z", Title: "The Game", State: "active", Media: "game", Runs: json.RawMessage(`[{"minutes":25},{"minutes":35}]`)},
+		LibraryRecord{TitleID: "a", Title: "Pilot", State: "active", Media: "show", Runs: json.RawMessage(`[{"watchedEpisodeIds":["ep1"]},{"watchedEpisodeIds":["ep1","ep2"]}]`)},
+		LibraryRecord{TitleID: "b", Title: "Alien", State: "planned", Media: "movie"},
+		LibraryRecord{TitleID: "c", Title: "Portal", State: "completed", Media: "game"},
+		LibraryRecord{TitleID: "d", Title: "Dune", State: "completed", Media: "movie"},
+	)
+	service := &Service{cfg: Config{
+		LoadLibrary: func(context.Context, string) ([]LibraryRecord, error) { return records, nil },
+		Limits:      Limits{MaxLibraryRecords: 12},
+	}}
+	for _, tc := range []struct{ query, ids, fragment string }{
+		{"What's in progress?", "za", "60 min"},
+		{"What should I pick up next?", "b", "Alien"},
+		{"What have I completed?", "cd", "Portal"},
+		{"What have I watched?", "d", "Dune"},
+		{"Where did I leave off with The Game?", "z", "60 min"},
+		{"Where did I leave off with Pilot?", "a", "Episodes watched: 2"},
+		{"Where did I leave off with Missing?", "", "couldn't find"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			result, err := service.retrieve(context.Background(), "user", "request", tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text, citations := fallbackReply(tc.query, result.Docs)
+			var ids string
+			for _, citation := range citations {
+				ids += citation.TitleID
+			}
+			if ids != tc.ids || len(result.Docs) != len(tc.ids) || !strings.Contains(text, tc.fragment) {
+				t.Fatalf("got %d context records, citations %q, reply %q", len(result.Docs), ids, text)
+			}
+		})
+	}
+}
+
+func TestCloudContextTrimsWholeRecordsAndRestrictsProposals(t *testing.T) {
+	first := LibraryRecord{TitleID: "dune", Title: "Dune", Media: "movie", State: "completed", Version: 4, Rating: ratingPtr(9)}
+	second := LibraryRecord{TitleID: "omit", Title: "Another title", Note: strings.Repeat("x", 1000)}
+	result := retrievalResult{Docs: []retrievalDocument{libraryDocument(first), libraryDocument(second)}, Records: []LibraryRecord{first, second}}
+	query := "What did I rate Dune?"
+	prompt, supplied := result.cloudContext(query, 2048)
+	if len(supplied.Docs) != 1 || len(supplied.Records) != 1 || supplied.Records[0].TitleID != "dune" || !strings.Contains(prompt, "library:dune") || strings.Contains(prompt, "library:omit") {
+		t.Fatalf("unexpected context with %d docs and %d records", len(supplied.Docs), len(supplied.Records))
+	}
+	if _, err := makeResponsesInput(prompt, nil, query, 2048); err != nil {
+		t.Fatal(err)
+	}
+	if prompt, _ := result.cloudContext(query, 10); prompt != "" {
+		t.Fatal("expected local fallback when no records fit")
+	}
+}
+
+func TestCompletionCannotIncludeUnpreviewedMinutes(t *testing.T) {
+	records := map[string]LibraryRecord{"game": {TitleID: "game", Media: "game"}}
+	cmd := progressCommand{CommandID: uuid.NewString(), TitleID: "game",
+		Change:     progressChange{Kind: "story-completed", TitleID: "game", RunID: uuid.NewString()},
+		OccurredAt: dateValue{Precision: "unknown"}}
+	cmd.Audience.Kind = "private"
+	cmd.Spoiler.Kind = "none"
+	if err := validateProgressCommand(cmd, records); err != nil {
+		t.Fatal(err)
+	}
+	minutes := 35
+	cmd.Change.Minutes = &minutes
+	if validateProgressCommand(cmd, records) == nil {
+		t.Fatal("unpreviewed minutes accepted")
+	}
+}

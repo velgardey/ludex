@@ -87,6 +87,7 @@ function MotionTheme({ children }: { children: React.ReactNode }) {
 }
 export default function RootLayout() {
   const [fontsReady, fontError] = useFonts({
+    LudexYellowtail: require("../../assets/fonts/Yellowtail.ttf"),
     LudexSoraRegular: require("../../assets/fonts/Sora-Regular.ttf"),
     LudexSoraMedium: require("../../assets/fonts/Sora-Medium.ttf"),
     LudexSoraSemiBold: require("../../assets/fonts/Sora-SemiBold.ttf"),

@@ -86,7 +86,7 @@ Priority labels below are proposed: **Essential** protects daily use, **Distinct
 | --- | --- | --- |
 | Fast progress | One visible “watched next episode” action; a compact movie log; a game session or milestone shortcut. Details remain editable. | Essential |
 | Undo and correction | Undo supported actions and inspect edit history. Repeated taps, retries and reconnects produce one log. Corrections survive repeated source snapshots. | Essential |
-| Flexible ratings | User selected optional ten-point ratings, likes and text. A like/favorite can exist without a score. Never require a review or numerical judgment to mark progress. Default to integer 1–10; fractional precision can be considered later without changing the log flow. | Essential |
+| Flexible ratings | User selected optional ten-point ratings, likes and text. A like/favorite can exist without a score. Never require a review or numerical judgment to mark progress. Accept ratings from 0.5 to 10 in half-point steps. New logs default to unrated. | Essential |
 | Date precision | Support known timestamps, date-only entries, approximate older history, and unknown dates. Do not invent midnight timestamps that change across time zones. | Essential |
 | Series edge cases | Specials, alternate episode orders, split seasons, unreleased episodes, skipped episodes, and rewatches preserve explicit episode identities. Require review of uncertain mappings. | Essential |
 | Continuing shows | Caught-up status follows released watched episodes; a new season restores a next-episode opportunity without rewriting past completion history. | Essential |

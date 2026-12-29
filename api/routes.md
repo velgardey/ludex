@@ -5,6 +5,8 @@ All routes use `/api`; `/api/v1` is a compatibility alias. Private routes accept
 | Area | Routes |
 | --- | --- |
 | Readiness/catalog | GET `/health`, `/auth/config`, `/catalog/search?text=&media=&region=`, `/catalog/title?id=` |
+| Browse | GET `/catalog/browse?media=movie` (movie, show, game). Optional `page` (1–500), `sort` (popular, rating, newest, oldest, title), `yearFrom`, `yearTo`, `minRating` (0–10), `genre` (provider IDs), `language` (movie/show), `region` (movie), `platform` (game), `status` (ongoing/finished for shows, released/upcoming otherwise), `actor`, `director` (movie), `creator` and `network` (show), `runtimeMin` and `runtimeMax` (movie/show, minutes). |
+| Title details | GET `/catalog/title?id=` includes available credits, release, runtime, cast, trailers, ratings, reviews, regional watch options and game platforms. Missing data is optional. |
 | Identity | POST `/auth/google/start` form, GET `/auth/google/callback`, POST `/auth/google/native/start`, `/auth/google/native/exchange`, GET `/auth/me`, POST `/auth/logout`; development-only signup/login |
 | Journal | GET `/library`, POST `/library/edit`, `/progress`, `/progress/correct` |
 | Social | GET `/feed`, `/activity`, `/social/users`, `/social/status`; POST `/social/follow`, `/social/friendship`, `/social/block`, `/social/react`, `/social/report` |
@@ -20,3 +22,5 @@ All routes use `/api`; `/api/v1` is a compatibility alias. Private routes accept
 Progress writes require stable command IDs, base version, title/change, audience, spoiler and observed date/time. Import and capture writes are private and confirmed. An imported show without episode identity must not invent per-episode history. Background import commit is durable and executed with `ludex work`; scale-to-zero API does not act as a scheduler.
 
 Cloud AI requires operator configuration and per-user context consent. Conversation reset deletes messages/proposals/embedding cache but preserves spending ledgers. Source citations are restricted to retrieved permitted records. Do not infer actual Azure runtime verification from fixtures.
+
+Journal and review ratings are optional numbers from 0.5 through 10, in steps of 0.5. Omit the rating for an unrated log. Use null to clear a library rating.

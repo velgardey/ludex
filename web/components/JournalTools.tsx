@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   Plus,
   PencilSimple,
+  DownloadSimple,
   ArrowUpRight,
   LockSimple,
 } from "@phosphor-icons/react";
@@ -10,7 +11,7 @@ import type { CatalogHit, Collection, LudexClient } from "@ludex/client";
 import { Artwork, Empty, Modal } from "./Primitives";
 export function Collections({
   client,
-  catalog,
+  catalog: initialCatalog,
   signedIn,
   onJoin,
   onTitle,
@@ -31,6 +32,63 @@ export function Collections({
       .then(setItems)
       .catch((e) => setError(e.message));
   }, [client]);
+  // Collections may include titles beyond the first catalog search page.
+  const [resolved, setResolved] = useState<CatalogHit[]>([]);
+  const catalog = [
+    ...initialCatalog,
+    ...resolved.filter((hit) => !initialCatalog.some((t) => t.id === hit.id)),
+  ];
+  useEffect(() => {
+    let cancelled = false;
+    const ids = new Set(items.flatMap((item) => item.titleIds));
+    for (const title of initialCatalog) ids.delete(title.id);
+    async function hydrate() {
+      const pending = [...ids];
+      while (!cancelled && pending.length) {
+        const batch = await Promise.allSettled(
+          pending.splice(0, 5).map((id) => client.getTitle(id)),
+        );
+        if (!cancelled)
+          setResolved((previous) => {
+            const titles = new Map(previous.map((t) => [t.id, t]));
+            for (const entry of batch)
+              if (entry.status === "fulfilled")
+                titles.set(entry.value.id, entry.value);
+            return [...titles.values()];
+          });
+      }
+    }
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [items, initialCatalog, client]);
+  function exportList(collection: Collection) {
+    const byId = new Map(catalog.map(title => [title.id, title]));
+    const rows = collection.titleIds.map(id => byId.get(id));
+    if (rows.some(row => !row)) {
+      setError("Some titles haven’t loaded yet. Try again once all covers appear.");
+      return;
+    }
+    const data = {
+      name: collection.title,
+      description: collection.description,
+      items: rows.map((row, index) => ({
+        rank: index + 1, title: row?.title, year: row?.year, type: row?.media,
+        ids: {
+          imdb: row?.providerIds?.imdb ?? row?.providerIds?.["imdb:title"],
+          tmdb: row?.providerIds?.[row.media === "show" ? "tmdb:tv" : "tmdb:movie"],
+        },
+      })),
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = collection.title.replace(/[^a-z0-9 _-]/gi, "_") + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setError("");
+  }
   const create = () =>
     signedIn
       ? setDraft({
@@ -48,9 +106,9 @@ export function Collections({
       <div className="page-heading">
         <div>
           <h1>
-            Worlds worth keeping<span>.</span>
+            Collections<span>.</span>
           </h1>
-          <p>Films, series and games, collected around a feeling.</p>
+          <p>Import lists in Settings under Connections & imports.</p>
         </div>
       </div>
       <div className="content-toolbar">
@@ -66,8 +124,8 @@ export function Collections({
       )}
       {!items.length ? (
         <Empty
-          title="Give a feeling a home."
-          description="Build your first mixed-media collection. You choose its audience."
+          title="No collections yet"
+          description="Group films, shows and games in one list."
         />
       ) : (
         items.map((c) => (
@@ -76,10 +134,15 @@ export function Collections({
               <div>
                 <h3>{c.title}</h3>
                 <span>
-                  {c.titleIds.length} stories · {c.audience.kind}
+                  {c.titleIds.length} {c.titleIds.length === 1 ? "title" : "titles"} · {c.audience.kind}
                 </span>
               </div>
               {signedIn && (
+                <div className="collection-actions">
+                <button className="icon-button" title="Download list as JSON"
+                  aria-label={`Download ${c.title} as JSON`} onClick={() => exportList(c)}>
+                  <DownloadSimple size={18} />
+                </button>
                 <button
                   className="icon-button"
                   aria-label={`Edit ${c.title}`}
@@ -87,6 +150,7 @@ export function Collections({
                 >
                   <PencilSimple size={18} />
                 </button>
+                </div>
               )}
             </div>
             <p className="collection-description">{c.description}</p>
@@ -111,7 +175,7 @@ export function Collections({
         <Modal
           open
           onClose={() => setDraft(null)}
-          title="Collect a world."
+          title={draft.version ? "Edit collection" : "Create collection"}
           description="A collection can be private, public, or shared with accepted friends."
           wide
         >
@@ -271,7 +335,7 @@ export function ReviewEditor({
     <Modal
       open
       onClose={onClose}
-      title="Let it be your words."
+      title="Write a review"
       description={`Your review of ${title.title}. Drafts stay private until you publish.`}
     >
       <form
@@ -329,9 +393,9 @@ export function ReviewEditor({
               }}
             >
               <option value="">No rating</option>
-              {Array.from({ length: 10 }, (_, i) => (
-                <option key={i} value={i + 1}>
-                  {i + 1} / 10
+              {Array.from({ length: 20 }, (_, i) => (
+                <option key={i} value={(i + 1) / 2}>
+                  {(i + 1) / 2} / 10
                 </option>
               ))}
             </select>

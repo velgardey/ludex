@@ -1,3 +1,4 @@
+import { sampleActivities } from "../apps/api/src/catalog/seed";
 import { test, expect } from "@playwright/test";
 test("premiere remains operable with reduced motion and retains immediate navigation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -34,6 +35,14 @@ test("changing motion preferences cancels the entrance without hiding controls",
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === "running").length)).toBe(0);
 });
 test("feed reveals settle and reduced motion suppresses observed entries", async ({ page }) => {
+  // Guests have no feed. Exercise the observer with deterministic activity.
+  await page.addInitScript(user => localStorage.setItem("ludex-session", JSON.stringify({ token: "motion-fixture", user })), sampleActivities[0].author);
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = path === "/api/feed" ? { items: sampleActivities } :
+      path === "/api/account/settings" || path === "/api/showcase" ? {} : [];
+    return route.fulfill({ json });
+  });
   await page.goto("/");
   await expect(page.locator(".activity").first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === "running").length)).toBe(0);
@@ -51,7 +60,7 @@ test("low-data accounts do not request premiere art while settings resolve", asy
   await context.addInitScript(s => localStorage.setItem("ludex-session", JSON.stringify(s)), session);
   const page = await context.newPage();
   const art: string[] = [];
-  page.on("request", req => { if (req.url().includes("/art/premiere.webp")) art.push(req.url()); });
+  page.on("request", req => { if (req.resourceType() === "image" && !req.url().includes("icon.")) art.push(req.url()); });
   let resolveSettings!: () => void;
   const gate = new Promise<void>(resolve => { resolveSettings = resolve; });
   await page.route("**/api/account/settings", async route => {

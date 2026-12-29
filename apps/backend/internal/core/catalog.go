@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"ludex/backend/internal/catalog"
 )
 
 func (a *App) GetTitle(ctx context.Context, id string) (CatalogHit, error) {
@@ -18,8 +20,11 @@ func (a *App) GetTitle(ctx context.Context, id string) (CatalogHit, error) {
 func (a *App) SearchCatalog(ctx context.Context, text, media, region string) ([]CatalogHit, error) {
 	if a.cfg.CatalogSearch != nil {
 		items, err := a.cfg.CatalogSearch(ctx, text, media, region)
+		if errors.Is(err, catalog.ErrProviderUnconfigured) {
+			return a.searchCachedCatalog(ctx, text, media)
+		}
 		if err != nil {
-			return nil, err
+			return nil, catalogProblem(err)
 		}
 		for _, item := range items {
 			if err := a.cacheSearchTitle(ctx, item); err != nil {
@@ -28,17 +33,38 @@ func (a *App) SearchCatalog(ctx context.Context, text, media, region string) ([]
 		}
 		return items, nil
 	}
+	return a.searchCachedCatalog(ctx, text, media)
+}
+
+func catalogProblem(err error) error {
+	switch {
+	case errors.Is(err, catalog.ErrInvalidQuery):
+		return badRequest("invalid-catalog-query")
+	case errors.Is(err, catalog.ErrProviderUnconfigured):
+		return problem(503, "catalog-unavailable")
+	case errors.Is(err, catalog.ErrTitleNotFound):
+		return notFound("title-not-found")
+	default:
+		return problem(502, "catalog-provider-error")
+	}
+}
+
+func (a *App) searchCachedCatalog(ctx context.Context, text, media string) ([]CatalogHit, error) {
 	if a.db == nil {
 		return nil, problem(503, "catalog-unavailable")
 	}
 	rows, err := a.db.Query(ctx, `
 		SELECT id,media,title,provider_ids,episodes,body FROM titles
-		WHERE ($1 = '' OR title ILIKE '%' || $1 || '%')
+		WHERE strpos(lower(title), lower($1)) > 0
 		  AND ($2 = '' OR media = $2)
 		ORDER BY title LIMIT 50`, strings.TrimSpace(text), media)
 	if err != nil {
 		return nil, fmt.Errorf("search cached catalog: %w", err)
 	}
+	return readCatalogRows(rows)
+}
+
+func readCatalogRows(rows pgx.Rows) ([]CatalogHit, error) {
 	defer rows.Close()
 	result := make([]CatalogHit, 0)
 	for rows.Next() {
@@ -67,14 +93,14 @@ func (a *App) getTitle(ctx context.Context, id string) (CatalogHit, error) {
 		item, err := a.cfg.CatalogGet(ctx, id)
 		if err != nil {
 			if a.db == nil {
-				return CatalogHit{}, err
+				return CatalogHit{}, catalogProblem(err)
 			}
 			cached, cacheErr := a.loadCachedTitle(ctx, id)
 			if cacheErr == nil {
 				return cached, nil
 			}
 			if errors.Is(cacheErr, pgx.ErrNoRows) {
-				return CatalogHit{}, err
+				return CatalogHit{}, catalogProblem(err)
 			}
 			return CatalogHit{}, fmt.Errorf("catalog provider failed and cached title fallback failed: %w", cacheErr)
 		}
@@ -155,10 +181,8 @@ func (a *App) cacheSearchTitle(ctx context.Context, item CatalogHit) error {
 	if a.db == nil {
 		return problem(503, "database-unavailable")
 	}
-	// Search hits omit show detail. Insert a first summary, but never update a
-	// cached show; GetTitle remains the only path that refreshes show details.
-	preserveExisting := item.Media == "show" && len(item.Episodes) == 0
-	return a.writeCatalogTitle(ctx, item, preserveExisting)
+	// Search and browse summaries lack detail fields. Only title reads refresh cached details.
+	return a.writeCatalogTitle(ctx, item, true)
 }
 
 func (a *App) writeCatalogTitle(ctx context.Context, item CatalogHit, preserveExisting bool) error {
@@ -210,4 +234,93 @@ func (a *App) searchCatalog(ctx context.Context, query url.Values) ([]CatalogHit
 		return nil, badRequest("invalid-media")
 	}
 	return a.SearchCatalog(ctx, query.Get("text"), media, query.Get("region"))
+}
+
+type browsePage struct {
+	Hits    []CatalogHit `json:"hits"`
+	Page    int          `json:"page"`
+	HasMore bool         `json:"hasMore"`
+}
+
+func (a *App) browseCatalog(ctx context.Context, values url.Values) (browsePage, error) {
+	q, err := catalog.ParseBrowse(values)
+	if err != nil {
+		return browsePage{}, catalogProblem(err)
+	}
+	if a.cfg.CatalogBrowse == nil {
+		return a.browseCachedCatalog(ctx, q)
+	}
+	items, more, err := a.cfg.CatalogBrowse(ctx, q)
+	if errors.Is(err, catalog.ErrProviderUnconfigured) {
+		return a.browseCachedCatalog(ctx, q)
+	}
+	if err != nil {
+		return browsePage{}, catalogProblem(err)
+	}
+	page := browsePage{Page: q.Page, HasMore: more, Hits: []CatalogHit{}}
+	if len(items) > 0 {
+		raw, err := json.Marshal(items)
+		if err != nil {
+			return browsePage{}, err
+		}
+		if err = json.Unmarshal(raw, &page.Hits); err != nil {
+			return browsePage{}, err
+		}
+	}
+	for _, item := range page.Hits {
+		if err := a.cacheSearchTitle(ctx, item); err != nil {
+			return browsePage{}, err
+		}
+	}
+	return page, nil
+}
+
+func (a *App) browseCachedCatalog(ctx context.Context, q catalog.BrowseQuery) (browsePage, error) {
+	if a.db == nil {
+		return browsePage{}, problem(503, "catalog-unavailable")
+	}
+	// Network IDs are only available from TMDB discover.
+	if q.Network > 0 {
+		return browsePage{}, catalogProblem(catalog.ErrProviderUnconfigured)
+	}
+	order := map[string]string{
+		"popular": "(body->>'popularity')::float8 DESC NULLS LAST",
+		"rating":  "(body->>'rating')::float8 DESC NULLS LAST",
+		"newest":  "(body->>'year')::integer DESC NULLS LAST",
+		"oldest":  "(body->>'year')::integer ASC NULLS LAST",
+		"title":   "lower(title)",
+	}[q.Sort]
+	rows, err := a.db.Query(ctx, `
+ SELECT id,media,title,provider_ids,episodes,body FROM titles
+ WHERE media=$1
+ AND ($2::int=0 OR (body->>'year')::int >= $2)
+ AND ($3::int=0 OR (body->>'year')::int <= $3)
+ AND ($4::float8=0 OR (body->>'rating')::float8 >= $4)
+ AND ($5::text='' OR body->>'originalLanguage'=$5)
+ AND ($6::bool OR body->'genres' ?| $7::text[])
+ AND ($8::bool OR body->'platforms' ?| $9::text[] OR body->>'platform'=ANY($9::text[]))
+ AND ($12::int=0 OR (body->>'runtimeMinutes')::int >= $12)
+ AND ($13::int=0 OR (body->>'runtimeMinutes')::int <= $13)
+ AND ($14::text='' OR EXISTS (SELECT 1 FROM jsonb_array_elements(body->'cast') c WHERE lower(c->>'name')=lower($14)))
+ AND ($15::text='' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(body->'directors') d WHERE lower(d)=lower($15)))
+ AND ($16::text='' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(body->'creators') c WHERE lower(c)=lower($16)))
+ AND CASE $17::text
+ WHEN 'ongoing' THEN body->>'status' IN ('Returning Series','In Production')
+ WHEN 'finished' THEN body->>'status' IN ('Ended','Canceled') OR body->>'ended'='true'
+ WHEN 'released' THEN COALESCE(body->>'releaseDate' <= to_char(current_date,'YYYY-MM-DD'), (body->>'year')::int < extract(year from current_date))
+ WHEN 'upcoming' THEN COALESCE(body->>'releaseDate' > to_char(current_date,'YYYY-MM-DD'), (body->>'year')::int > extract(year from current_date))
+ ELSE true END
+ ORDER BY `+order+`,title,id LIMIT $10 OFFSET $11`, q.Media, q.YearFrom, q.YearTo, q.MinRating, q.Language, len(q.Genres) == 0, q.GenreNames(), len(q.Platforms) == 0, q.PlatformNames(), catalog.BrowsePageSize+1, (q.Page-1)*catalog.BrowsePageSize, q.RuntimeMin, q.RuntimeMax, q.Actor, q.Director, q.Creator, q.Status)
+	if err != nil {
+		return browsePage{}, fmt.Errorf("browse cached catalog: %w", err)
+	}
+	hits, err := readCatalogRows(rows)
+	if err != nil {
+		return browsePage{}, err
+	}
+	more := len(hits) > catalog.BrowsePageSize
+	if more {
+		hits = hits[:catalog.BrowsePageSize]
+	}
+	return browsePage{Page: q.Page, Hits: hits, HasMore: more && q.Page < catalog.MaxBrowsePage}, nil
 }

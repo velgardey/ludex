@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
+    "build:release": "node scripts/check-web-release.mjs && next build",
     "start": "pnpm dlx serve out -l 3000",
     "lint": "eslint",
     "dev:api": "pnpm --filter @ludex/api dev",

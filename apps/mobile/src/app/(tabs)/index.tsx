@@ -19,7 +19,26 @@ export default function Feed() {
   return (
     <View style={{ flex: 1 }}>
       <Page title="Ludex" refresh={() => refresh()}>
-        <CinematicHeader name="The stories stay." />
+        <CinematicHeader
+          name={
+            <>
+              Now{" "}
+              <Text
+                style={{
+                  fontFamily: "LudexYellowtail",
+                  fontWeight: "normal",
+                  fontSize: 37,
+                  letterSpacing: 0,
+                  textDecorationLine: "underline",
+                  lineHeight: 50,
+                  color: colors.coral,
+                }}
+              >
+                playing
+              </Text>
+            </>
+          }
+        />
         {preview ? (
           <Text
             style={{
@@ -28,32 +47,32 @@ export default function Feed() {
               color: colors.muted,
             }}
           >
-            Preview journal · sample activity
+            Sample feed
           </Text>
         ) : null}
         {!session && !preview ? (
           <Empty
-            title="Keep your own record"
-            text="Bring films, series and games into one journal. Follow your people, trade notes, and keep the sessions that matter."
+            title="Start a journal"
+            text="Log a film, an episode or a game. Keep your notes private or share them with friends."
             action={() => router.push("/auth")}
             label="Sign in / join"
           />
         ) : null}
-        <MediaFilters value={media} onChange={setMedia} />
-        {newFeed ? (
+        {session || preview ? <MediaFilters value={media} onChange={setMedia} /> : null}
+        {session && newFeed ? (
           <Banner
             visible
             actions={[{ label: "Show new activity", onPress: acceptFeed }]}
           >
-            New activity is ready. Your place in the feed stays put.
+            New posts are available.
           </Banner>
         ) : null}
         {error ? (
           <Text style={{ marginBottom: 20 }}>
-            Connection unavailable · pull to retry. {error}
+            Pull down to retry. {error}
           </Text>
         ) : null}
-        {feed.items
+        {(session ? feed.items : preview?.feed.items ?? [])
           .filter((a) => media === "all" || a.title.media === media)
           .map((a) => (
             <SessionSpread key={a.id} activity={a} />
@@ -61,9 +80,9 @@ export default function Feed() {
         {session && !feed.items.length ? (
           <Empty
             title="No new sessions yet"
-            text="Follow someone in Discover or share a log when you want the people who follow you to see it."
+            text="Follow people in Discover to see what they watch and play."
             action={() => router.push("/discover")}
-            label="Find your people"
+            label="Find people"
           />
         ) : null}
       </Page>

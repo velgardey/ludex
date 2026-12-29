@@ -61,3 +61,18 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	return nil
 }
+
+// Ready checks connectivity and all migrations required by this binary.
+// During rolling deployments newer migrations can already be present.
+func Ready(ctx context.Context, pool *pgxpool.Pool) bool {
+	if pool == nil {
+		return false
+	}
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil || len(names) == 0 {
+		return false
+	}
+	var applied int
+	err = pool.QueryRow(ctx, "SELECT count(*) FROM ludex_schema_migrations WHERE name = ANY($1::text[])", names).Scan(&applied)
+	return err == nil && applied == len(names)
+}

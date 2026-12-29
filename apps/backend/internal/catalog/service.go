@@ -42,6 +42,7 @@ type Episode struct {
 
 // Hit is the server-side catalog form serialized as the domain CatalogHit JSON.
 type Hit struct {
+	Details
 	ID                 string            `json:"id"`
 	Media              string            `json:"media"`
 	Title              string            `json:"title"`
@@ -50,6 +51,10 @@ type Hit struct {
 	Artwork            string            `json:"artwork,omitempty"`
 	Backdrop           string            `json:"backdrop,omitempty"`
 	Synopsis           string            `json:"synopsis,omitempty"`
+	Rating             float64           `json:"rating,omitempty"`
+	Popularity         float64           `json:"popularity,omitempty"`
+	OriginalLanguage   string            `json:"originalLanguage,omitempty"`
+	Platforms          []string          `json:"platforms,omitempty"`
 	Genres             []string          `json:"genres,omitempty"`
 	Platform           string            `json:"platform,omitempty"`
 	Ended              *bool             `json:"ended,omitempty"`
@@ -75,6 +80,7 @@ type Config struct {
 }
 
 type cacheEntry struct {
+	more    bool
 	hits    []Hit
 	hit     Hit
 	created time.Time
@@ -134,7 +140,7 @@ func (s *Service) Search(ctx context.Context, text, media, region string) ([]Hit
 		return nil, fmt.Errorf("%w: region must be a two-letter code", ErrInvalidQuery)
 	}
 	key := "search\x00" + strings.ToLower(text) + "\x00" + media + "\x00" + region
-	if hits, ok := s.getCachedHits(key); ok {
+	if hits, _, ok := s.getCachedHits(key); ok {
 		return hits, nil
 	}
 
@@ -192,7 +198,7 @@ func (s *Service) Search(ctx context.Context, text, media, region string) ([]Hit
 	if len(hits) > s.cfg.MaxResults {
 		hits = hits[:s.cfg.MaxResults]
 	}
-	s.setCachedHits(key, hits)
+	s.setCachedHits(key, hits, false)
 	return cloneHits(hits), nil
 }
 
@@ -262,20 +268,25 @@ func (s *Service) searchTMDB(ctx context.Context, text, media, region string, re
 			query.Set("region", region)
 		}
 	}
+	hits, _, err := s.tmdbResults(ctx, endpoint, query, media, resultLimit)
+	return hits, err
+}
+
+func (s *Service) tmdbResults(ctx context.Context, endpoint *url.URL, query url.Values, media string, resultLimit int) ([]Hit, int, error) {
 	if s.cfg.TMDBKey != "" && s.cfg.TMDBToken == "" {
 		query.Set("api_key", s.cfg.TMDBKey)
 	}
 	endpoint.RawQuery = query.Encode()
 	req, err := s.newRequest(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if s.cfg.TMDBToken != "" {
 		req.Header.Set("Authorization", "Bearer "+s.cfg.TMDBToken)
 	}
 	var response tmdbSearchResponse
 	if err := s.doJSON(req, &response); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	results := make([]Hit, 0, len(response.Results))
 	for _, item := range response.Results {
@@ -286,12 +297,15 @@ func (s *Service) searchTMDB(ctx context.Context, text, media, region string, re
 		if item.ID <= 0 || strings.TrimSpace(title) == "" {
 			continue
 		}
-		results = append(results, tmdbHit(item.ID, media, title, item.ReleaseDate, item.FirstAirDate, item.PosterPath, item.BackdropPath, item.Overview))
+		hit := tmdbHit(item.ID, media, title, item.ReleaseDate, item.FirstAirDate, item.PosterPath, item.BackdropPath, item.Overview)
+		hit.Rating, hit.Popularity, hit.OriginalLanguage = item.VoteAverage, item.Popularity, item.OriginalLanguage
+		hit.Genres = genreNames(media, item.GenreIDs)
+		results = append(results, hit)
 		if len(results) == resultLimit {
 			break
 		}
 	}
-	return results, nil
+	return results, response.TotalPages, nil
 }
 
 func (s *Service) tmdbTitle(ctx context.Context, providerID, media string) (Hit, error) {
@@ -303,6 +317,9 @@ func (s *Service) tmdbTitle(ctx context.Context, providerID, media string) (Hit,
 	if err != nil {
 		return Hit{}, fmt.Errorf("TMDB endpoint: %w", err)
 	}
+	query := endpoint.Query()
+	query.Set("append_to_response", "credits,videos,reviews,watch/providers,external_ids")
+	endpoint.RawQuery = query.Encode()
 	if s.cfg.TMDBKey != "" && s.cfg.TMDBToken == "" {
 		query := endpoint.Query()
 		query.Set("api_key", s.cfg.TMDBKey)
@@ -330,6 +347,8 @@ func (s *Service) tmdbTitle(ctx context.Context, providerID, media string) (Hit,
 		return Hit{}, ErrTitleNotFound
 	}
 	hit := tmdbHit(item.ID, media, title, date, date, item.PosterPath, item.BackdropPath, item.Overview)
+	hit.Rating, hit.Popularity, hit.OriginalLanguage = item.VoteAverage, item.Popularity, item.OriginalLanguage
+	hit.addTMDBDetails(item, date)
 	for _, genre := range item.Genres {
 		if name := strings.TrimSpace(genre.Name); name != "" {
 			hit.Genres = append(hit.Genres, name)
@@ -360,14 +379,24 @@ func (s *Service) tmdbTitle(ctx context.Context, providerID, media string) (Hit,
 	return hit, nil
 }
 
+const igdbFields = "fields name,first_release_date,summary,cover.url,genres.name,platforms.name,artworks.url,total_rating,total_rating_count;"
+
 func (s *Service) searchIGDB(ctx context.Context, text string, resultLimit int) ([]Hit, error) {
+	query := fmt.Sprintf("search \"%s\"; "+igdbFields+" limit %d;", escapeIGDBSearch(text), resultLimit)
+	if text == "" {
+		query = fmt.Sprintf(igdbFields+" sort follows desc; where follows != null; limit %d;", resultLimit)
+	}
+	return s.igdbResults(ctx, query, resultLimit)
+}
+
+func (s *Service) igdbResults(ctx context.Context, query string, resultLimit int) ([]Hit, error) {
+	return s.igdbGames(ctx, query, resultLimit, false)
+}
+
+func (s *Service) igdbGames(ctx context.Context, query string, resultLimit int, details bool) ([]Hit, error) {
 	token, err := s.twitchAccessToken(ctx)
 	if err != nil {
 		return nil, err
-	}
-	query := fmt.Sprintf("search \"%s\"; fields name,first_release_date,summary,cover.url,genres.name,platforms.name,artworks.url; limit %d;", escapeIGDBSearch(text), resultLimit)
-	if text == "" {
-		query = fmt.Sprintf("fields name,first_release_date,summary,cover.url,genres.name,platforms.name,artworks.url; sort follows desc; where follows != null; limit %d;", resultLimit)
 	}
 	req, err := s.newRequest(ctx, http.MethodPost, strings.TrimRight(s.cfg.IGDBBaseURL, "/")+"/games", strings.NewReader(query))
 	if err != nil {
@@ -385,7 +414,11 @@ func (s *Service) searchIGDB(ctx context.Context, text string, resultLimit int) 
 		if item.ID <= 0 || strings.TrimSpace(item.Name) == "" {
 			continue
 		}
-		results = append(results, igdbHit(item))
+		hit := igdbHit(item)
+		if details {
+			hit.addIGDBDetails(item)
+		}
+		results = append(results, hit)
 		if len(results) == resultLimit {
 			break
 		}
@@ -394,26 +427,15 @@ func (s *Service) searchIGDB(ctx context.Context, text string, resultLimit int) 
 }
 
 func (s *Service) igdbTitle(ctx context.Context, providerID string) (Hit, error) {
-	token, err := s.twitchAccessToken(ctx)
+	query := fmt.Sprintf(strings.TrimSuffix(igdbFields, ";")+igdbDetailFields+"; where id = %s; limit 1;", providerID)
+	hits, err := s.igdbGames(ctx, query, 1, true)
 	if err != nil {
 		return Hit{}, err
 	}
-	query := fmt.Sprintf("fields name,first_release_date,summary,cover.url,genres.name,platforms.name,artworks.url; where id = %s; limit 1;", providerID)
-	req, err := s.newRequest(ctx, http.MethodPost, strings.TrimRight(s.cfg.IGDBBaseURL, "/")+"/games", strings.NewReader(query))
-	if err != nil {
-		return Hit{}, err
-	}
-	req.Header.Set("Client-ID", s.cfg.TwitchClientID)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "text/plain")
-	var response []igdbGame
-	if err := s.doJSON(req, &response); err != nil {
-		return Hit{}, err
-	}
-	if len(response) == 0 {
+	if len(hits) == 0 {
 		return Hit{}, ErrTitleNotFound
 	}
-	return igdbHit(response[0]), nil
+	return hits[0], nil
 }
 
 func (s *Service) twitchAccessToken(ctx context.Context) (string, error) {
@@ -461,6 +483,9 @@ func (s *Service) doJSON(req *http.Request, target any) error {
 		return fmt.Errorf("provider request failed: %w", err)
 	}
 	defer response.Body.Close()
+	if _, titleRequest := target.(*tmdbTitleResponse); titleRequest && response.StatusCode == http.StatusNotFound {
+		return ErrTitleNotFound
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("provider returned HTTP %d", response.StatusCode)
 	}
@@ -478,11 +503,17 @@ func (s *Service) doJSON(req *http.Request, target any) error {
 }
 
 type tmdbSearchResponse struct {
-	Results []tmdbTitleResponse `json:"results"`
+	TotalPages int                 `json:"total_pages"`
+	Results    []tmdbTitleResponse `json:"results"`
 }
 
 type tmdbTitleResponse struct {
-	Seasons []struct {
+	tmdbDetails
+	VoteAverage      float64 `json:"vote_average"`
+	OriginalLanguage string  `json:"original_language"`
+	Popularity       float64 `json:"popularity"`
+	GenreIDs         []int   `json:"genre_ids"`
+	Seasons          []struct {
 		Number int `json:"season_number"`
 	} `json:"seasons"`
 	ID           int         `json:"id"`
@@ -507,6 +538,9 @@ type twitchTokenResponse struct {
 }
 
 type igdbGame struct {
+	igdbDetails
+	TotalRating      float64     `json:"total_rating"`
+	TotalRatingCount float64     `json:"total_rating_count"`
 	ID               int         `json:"id"`
 	Name             string      `json:"name"`
 	FirstReleaseDate int64       `json:"first_release_date"`
@@ -550,6 +584,7 @@ func igdbHit(item igdbGame) Hit {
 		ProviderIDs: map[string]string{"igdb": strconv.Itoa(item.ID)},
 		Synopsis:    strings.TrimSpace(item.Summary),
 	}
+	hit.Rating, hit.Popularity = item.TotalRating/10, item.TotalRatingCount
 	if item.FirstReleaseDate > 0 {
 		hit.Year = time.Unix(item.FirstReleaseDate, 0).UTC().Year()
 	}
@@ -566,6 +601,11 @@ func igdbHit(item igdbGame) Hit {
 	}
 	if len(item.Platforms) > 0 {
 		hit.Platform = strings.TrimSpace(item.Platforms[0].Name)
+		if len(item.Platforms) > 1 {
+			for _, platform := range item.Platforms {
+				hit.Platforms = append(hit.Platforms, strings.TrimSpace(platform.Name))
+			}
+		}
 	}
 	return hit
 }
@@ -652,15 +692,15 @@ func (s *Service) igdbConfigured() bool {
 	return s.cfg.TwitchClientID != "" && s.cfg.TwitchSecret != ""
 }
 
-func (s *Service) getCachedHits(key string) ([]Hit, bool) {
+func (s *Service) getCachedHits(key string) ([]Hit, bool, bool) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	entry, ok := s.cache[key]
 	if !ok || time.Since(entry.created) >= s.cfg.CacheTTL {
 		delete(s.cache, key)
-		return nil, false
+		return nil, false, false
 	}
-	return cloneHits(entry.hits), true
+	return cloneHits(entry.hits), entry.more, true
 }
 
 func (s *Service) getCachedHit(key string) (Hit, bool) {
@@ -674,7 +714,7 @@ func (s *Service) getCachedHit(key string) (Hit, bool) {
 	return cloneHit(entry.hit), true
 }
 
-func (s *Service) setCachedHits(key string, hits []Hit) {
+func (s *Service) setCachedHits(key string, hits []Hit, more bool) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	if len(s.cache) >= 512 {
@@ -683,7 +723,7 @@ func (s *Service) setCachedHits(key string, hits []Hit) {
 			break
 		}
 	}
-	s.cache[key] = cacheEntry{hits: cloneHits(hits), created: time.Now()}
+	s.cache[key] = cacheEntry{hits: cloneHits(hits), more: more, created: time.Now()}
 }
 
 func (s *Service) setCachedHit(key string, hit Hit) {
@@ -710,6 +750,7 @@ func cloneHits(hits []Hit) []Hit {
 }
 
 func cloneHit(hit Hit) Hit {
+	hit.Details = hit.Details.clone()
 	if hit.ProviderIDs != nil {
 		providers := make(map[string]string, len(hit.ProviderIDs))
 		for key, value := range hit.ProviderIDs {
@@ -717,6 +758,7 @@ func cloneHit(hit Hit) Hit {
 		}
 		hit.ProviderIDs = providers
 	}
+	hit.Platforms = append([]string(nil), hit.Platforms...)
 	if hit.Genres != nil {
 		hit.Genres = append([]string(nil), hit.Genres...)
 	}

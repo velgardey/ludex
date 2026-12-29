@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { View, Pressable } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { View, Pressable, ScrollView } from "react-native";
+import { recommendBacklog } from "@ludex/domain";
 import { router } from "expo-router";
 import {
   Searchbar,
@@ -11,14 +12,14 @@ import {
 import { useLudex } from "../../state";
 import {
   Page,
-  Heading,
+  MotionPressable,
   Empty,
   LogButton,
   Art,
   styles,
   MediaFilters,
 } from "../../ui";
-import { colors } from "../../theme";
+import { colors, mediaAccent } from "../../theme";
 export default function Library() {
   const { session, library, catalog, pending, store, refresh } = useLudex();
   const [query, setQuery] = useState("");
@@ -35,33 +36,39 @@ export default function Library() {
         }
       });
   }, [store]);
+  const byId = useMemo(() => new Map(catalog.map((t) => [t.id, t])), [catalog]);
+  const { picks, trainingCount } = useMemo(
+    () => recommendBacklog(library, catalog),
+    [library, catalog],
+  );
+  const search = query.trim().toLowerCase();
+  const suggestions = session && !search && (filter === "all" || filter === "planned")
+    ? picks.filter(({ title }) => media === "all" || title.media === media).slice(0, 3)
+    : [];
   const items = library.filter((i) => {
-    const t = catalog.find((t) => t.id === i.titleId);
+    const t = byId.get(i.titleId);
     return (
       t &&
       (media === "all" || t.media === media) &&
-      t.title.toLowerCase().includes(query.toLowerCase()) &&
+      t.title.toLowerCase().includes(search) &&
       (filter === "all"
         ? !i.archived
         : filter === "owned"
-          ? i.owned
+          ? !i.archived && i.owned
           : filter === "archive"
             ? i.archived
-            : i.state === "planned")
+            : !i.archived && i.state === "planned")
     );
   });
   return (
     <View style={{ flex: 1 }}>
       <Page title="Library" refresh={() => refresh()}>
-        <Heading
-          context="Your archive, at your pace"
-          title="What you return to."
-        />
         <Searchbar
+          accessibilityLabel="Search your journal"
           placeholder="Search your journal"
           value={query}
           onChangeText={setQuery}
-          style={{ marginBottom: 16, borderRadius: 7, backgroundColor: colors.surface }}
+          style={styles.search}
         />
         <MediaFilters value={media} onChange={setMedia} />
         <View
@@ -91,6 +98,47 @@ export default function Library() {
             </Chip>
           ))}
         </View>
+        {suggestions.length > 0 && (
+          <View style={{ marginBottom: 20 }}>
+            <Text accessibilityRole="header" variant="titleLarge">
+              {trainingCount ? "Next up for you" : "From your backlog"}
+            </Text>
+            <Text style={[styles.metadata, { marginVertical: 8 }]}>
+              {trainingCount
+                ? `Ranked on this device using ${trainingCount} ${trainingCount === 1 ? "title" : "titles"} you rated, liked or finished.`
+                : "Rate or finish a title to personalize your picks."}
+            </Text>
+            <ScrollView
+              key={media}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 12, paddingVertical: 4 }}
+            >
+              {suggestions.map(({ title, reason }) => (
+                <MotionPressable
+                  key={title.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${title.title}, ${title.media}. ${reason}`}
+                  hitSlop={0}
+                  onPress={() => router.push({ pathname: "/title", params: { id: title.id } })}
+                  style={{
+                    width: 200,
+                    flex: 1,
+                    gap: 5,
+                    padding: 14,
+                    borderRadius: 12,
+                    backgroundColor: colors.surface,
+                    borderTopWidth: 2,
+                    borderColor: mediaAccent(title.media),
+                  }}
+                >
+                  <Text variant="titleMedium">{title.title}</Text>
+                  <Text style={styles.metadata}>{reason}</Text>
+                </MotionPressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
         <SegmentedButtons
           value={density}
           onValueChange={(v) => {
@@ -128,12 +176,12 @@ export default function Library() {
         <View
           style={
             density === "grid"
-              ? { flexDirection: "row", flexWrap: "wrap", gap: 16 }
+              ? { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 22 }
               : undefined
           }
         >
           {items.map((i) => {
-            const t = catalog.find((t) => t.id === i.titleId)!;
+            const t = byId.get(i.titleId)!;
             const run = i.runs.at(-1);
             return (
               <Pressable
@@ -144,7 +192,7 @@ export default function Library() {
                 }
                 style={
                   density === "grid"
-                    ? { width: "46%", marginBottom: 24 }
+                    ? { width: "48%" }
                     : {
                         flexDirection: "row",
                         gap: 16,
@@ -161,7 +209,7 @@ export default function Library() {
                 <View style={{ flex: 1, paddingTop: 8 }}>
                   <Text variant="titleLarge">{t.title}</Text>
                   <Text style={styles.metadata}>
-                    {t.year} · {t.media}
+                    {t.year ? `${t.year} · ` : ""}{t.media}
                   </Text>
                   <Text style={{ color: colors.copper, marginTop: 8 }}>
                     {i.state}
@@ -184,17 +232,29 @@ export default function Library() {
         </View>
         {!session ? (
           <Empty
-            title="A journal of your own"
+            title="Your library"
             text="Sign in to keep your library and offline drafts."
             action={() => router.push("/auth")}
             label="Sign in"
           />
+        ) : !items.length && library.length && (search || media !== "all" || filter !== "all") ? (
+          <Empty
+            title="No matching titles"
+            text="Try another search or show your full journal."
+            action={() => {
+              setQuery("");
+              setMedia("all");
+              setFilter("all");
+              void store?.saveDraft("library-view", { filter: "all", density });
+            }}
+            label="Clear filters"
+          />
         ) : !items.length ? (
           <Empty
-            title="Begin with one experience"
-            text="Save a title to your backlog, or make a private quick log without a score or note."
+            title="Your library is empty"
+            text="Save a title for later or log the last thing you watched or played."
             action={() => router.push("/log")}
-            label="Log something"
+            label="Log a title"
           />
         ) : null}
       </Page>

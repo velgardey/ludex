@@ -29,9 +29,9 @@ export default function Profile() {
               <Text variant="titleSmall">
                 Preview as a public viewer
               </Text>
-              <Text style={[styles.metadata, { textAlign: "center" }]}>Check what others can see</Text>
             </View>
             <Switch
+              accessibilityLabel="Preview as a public viewer"
               value={viewer}
               onValueChange={setViewer}
               color={colors.coral}
@@ -68,7 +68,7 @@ export default function Profile() {
             textColor={colors.ink}
             style={profileStyles.createButton}
           >
-            Create mixed-media collection
+            Create collection
           </Button>
           <Button
             icon="cog-outline"
@@ -76,15 +76,15 @@ export default function Profile() {
             textColor={colors.coral}
             style={profileStyles.settingsButton}
           >
-            Settings & data ownership
+            Settings and data
           </Button>
         </>
       ) : (
         <Empty
-          title="An archive with your signature"
-          text="Choose a featured work and mixed shelves, then decide what others can see."
+          title="Your profile"
+          text="Sign in to feature a title and choose which shelves others can see."
           action={() => router.push("/auth")}
-          label="Create your journal"
+          label="Sign in / join"
         />
       )}
     </Page>

@@ -57,7 +57,11 @@ export const changeSchema = z.discriminatedUnion("kind", [
     milestoneId: id,
     label: z.string().min(1).max(200),
   }),
-  z.object({ ...titleRun, kind: z.literal("story-completed") }),
+  z.object({
+    ...titleRun,
+    kind: z.literal("story-completed"),
+    minutes: z.number().int().min(0).max(1440).optional(),
+  }),
   z.object({
     kind: z.literal("achievement"),
     titleId: id,
@@ -72,7 +76,7 @@ export const progressSchema = z.object({
   baseVersion: z.number().int().min(0),
   change: changeSchema,
   occurredAt: dateSchema,
-  rating: z.number().int().min(1).max(10).optional(),
+  rating: z.number().multipleOf(0.5).min(0.5).max(10).optional(),
   liked: z.boolean().optional(),
   note: z.string().max(4000).optional(),
   audience: audienceSchema,
@@ -80,7 +84,7 @@ export const progressSchema = z.object({
 });
 export const libraryPatchSchema = z
   .object({
-    rating: z.number().int().min(1).max(10).nullable().optional(),
+    rating: z.number().multipleOf(0.5).min(0.5).max(10).nullable().optional(),
     liked: z.boolean().optional(),
     note: z.string().max(4000).optional(),
     owned: z.boolean().optional(),
@@ -149,7 +153,7 @@ export const reviewSchema = z.object({
   baseVersion: z.number().int().min(0),
   titleId: id.optional(),
   text: z.string().max(10000).optional(),
-  rating: z.number().int().min(1).max(10).optional(),
+  rating: z.number().multipleOf(0.5).min(0.5).max(10).optional(),
   audience: audienceSchema,
   spoiler: spoilerSchema,
 });

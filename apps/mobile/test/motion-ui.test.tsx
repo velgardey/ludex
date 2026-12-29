@@ -1,14 +1,16 @@
 import React from "react";
-import { render, fireEvent } from "@testing-library/react-native";
+import { render, renderAsync, fireEvent } from "@testing-library/react-native";
 import * as Reanimated from "react-native-reanimated";
 import { useLudex } from "../src/state";
-import { MotionPressable } from "../src/ui";
+import { SessionSpread } from "../src/features/feed/SessionSpread";
+import { MotionPressable, Heading, MediaFilters } from "../src/ui";
 
 jest.mock("../src/state", () => ({
   useLudex: jest.fn(),
 }));
 
 const useLudexMock = jest.mocked(useLudex);
+afterEach(() => jest.restoreAllMocks());
 
 test("enabling reduced motion resets an active press without animating release", () => {
   const value = { current: 1 };
@@ -21,6 +23,7 @@ test("enabling reduced motion resets an active press without animating release",
   jest.spyOn(Reanimated, "useSharedValue").mockReturnValue(sharedValue);
   const cancelAnimation = jest.spyOn(Reanimated, "cancelAnimation");
   const withTiming = jest.spyOn(Reanimated, "withTiming");
+  const withSpring = jest.spyOn(Reanimated, "withSpring");
   useLudexMock.mockReturnValue({ reducedMotion: false } as ReturnType<
     typeof useLudex
   >);
@@ -38,5 +41,56 @@ test("enabling reduced motion resets an active press without animating release",
 
   fireEvent(screen.getByTestId("target"), "pressOut");
   expect(withTiming).toHaveBeenCalledTimes(1);
+  expect(withSpring).not.toHaveBeenCalled();
   expect(value.current).toBe(1);
+});
+
+test("filters expose the active choice and send media keys", () => {
+  useLudexMock.mockReturnValue({ reducedMotion: true } as ReturnType<typeof useLudex>);
+  const onChange = jest.fn();
+  const screen = render(<MediaFilters value="show" onChange={onChange} />);
+  expect(screen.getByRole("button", { selected: true })).toHaveTextContent("TV");
+  fireEvent.press(screen.getByRole("button", { name: "Films", selected: false }));
+  expect(onChange).toHaveBeenCalledWith("movie");
+});
+
+test("shared headings are available for screen reader navigation", () => {
+  const screen = render(<Heading title="Your journal" />);
+  expect(screen.getByRole("header", { name: "Your journal" })).toBeTruthy();
+});
+
+test("feed buttons announce visible progress and omit concealed notes", async () => {
+  useLudexMock.mockReturnValue({
+    reducedMotion: true,
+    settings: { lowData: true },
+  } as unknown as ReturnType<typeof useLudex>);
+  const screen = await renderAsync(
+    <SessionSpread
+      activity={{
+        id: "activity",
+        authorId: "author",
+        author: { id: "author", displayName: "Bea", roles: ["user"] },
+        titleId: "movie",
+        title: { id: "movie", title: "Sunset", media: "movie", providerIds: {} },
+        caption: "Finished watching",
+        rating: 8,
+        detailHidden: true,
+        note: "Secret ending",
+        occurredAt: { precision: "unknown" },
+        publishedAt: "2025-08-15T12:00:00Z",
+        audience: { kind: "friends" },
+        spoiler: { kind: "hidden", titleId: "movie" },
+        kind: "review",
+        likedByViewer: true,
+        reactionCount: 2,
+        replyCount: 3,
+      }}
+    />,
+  );
+  expect(screen.getByRole("button", { name: /Bea.*rated 8 out of 10/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Sunset, movie, friends. Finished watching/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Unlike Sunset, 2 likes" })).toBeTruthy();
+  expect(screen.queryByLabelText(/Secret ending/)).toBeNull();
+  expect(screen.queryByText(/Secret ending/)).toBeNull();
+  expect(screen.getAllByText("Sunset")).toHaveLength(1);
 });

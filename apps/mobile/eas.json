@@ -10,6 +10,9 @@
       "distribution": "internal",
       "android": { "buildType": "apk" }
     },
-    "production": { "android": { "buildType": "app-bundle" } }
+    "production": {
+      "env": { "LUDEX_REQUIRE_HTTPS": "true" },
+      "android": { "buildType": "app-bundle" }
+    }
   }
 }

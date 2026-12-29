@@ -1,4 +1,11 @@
 import type { ExpoConfig } from "expo/config";
+const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? "http://10.0.2.2:4000/api";
+if (process.env.LUDEX_REQUIRE_HTTPS === "true") {
+  if (!URL.canParse(apiUrl) || new URL(apiUrl).protocol !== "https:") {
+    throw new Error("Production builds require an HTTPS EXPO_PUBLIC_API_URL.");
+  }
+}
+
 const config: ExpoConfig = {
   name: "Ludex",
   slug: "ludex",
@@ -39,7 +46,7 @@ const config: ExpoConfig = {
   experiments: { typedRoutes: true },
   extra: {
     stage: "A",
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "http://10.0.2.2:4000/api",
+    apiUrl,
   },
 };
 export default config;

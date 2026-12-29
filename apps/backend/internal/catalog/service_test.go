@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -285,6 +286,7 @@ func TestTitleLoadsTMDBMovieDetailsFromNamespacedID(t *testing.T) {
 		t.Fatalf("Title returned error: %v", err)
 	}
 	want := Hit{
+		Details:     Details{ReleaseDate: "2001-07-20"},
 		ID:          "tmdb:movie:129",
 		Media:       "movie",
 		Title:       "Spirited Away",
@@ -302,5 +304,14 @@ func TestTitleLoadsTMDBMovieDetailsFromNamespacedID(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("provider calls = %d, want 1", calls)
+	}
+}
+
+func TestTMDBTitleNotFound(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	svc := New(Config{TMDBToken: "fixture", TMDBBaseURL: server.URL})
+	if _, err := svc.Title(t.Context(), "tmdb:movie:1"); !errors.Is(err, ErrTitleNotFound) {
+		t.Fatalf("title error = %v, want ErrTitleNotFound", err)
 	}
 }

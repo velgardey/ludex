@@ -23,22 +23,33 @@ export default function Privacy() {
       <p>
         Signed-in users can export their journal and request account deletion in
         Settings. Deletion immediately removes account access and public
-        visibility while cleanup runs. The local development build uses a SQLite
-        database on its host. Cloud storage, backup retention and identity
-        configuration must be verified before the invited cloud beta.
+        visibility while cleanup runs.
       </p>
-      <h2>Current foundation</h2>
+      <h2>Chat and cloud replies</h2>
       <p>
-        This build does not send your journal to an AI model or connect
-        streaming or gaming accounts. Those optional features require separate
-        consent when introduced. Catalog artwork belongs to its source
-        providers; the eight-title seed is a development fixture.
+        Cloud replies are optional. When you chat about a title, Ludex sends
+        Azure the title, year, format, spoiler preference, your question and
+        recent messages from that conversation. Ludex tracks usage for limits.
+        The web app keeps these chats in memory until you refresh or sign out.
+        Spoiler preferences guide Luna’s replies, but the model can make mistakes.
+      </p>
+      <p>
+        The same permission lets the journal companion use relevant library
+        entries and notes for cloud replies. Its conversation is saved separately.
+        Open Manage cloud context in Settings to clear that conversation or turn off
+        cloud context.
+      </p>
+      <h2>Tracker imports</h2>
+      <p>
+        The list preview reads your file on this device. Looking up missing
+        titles sends search terms to the catalog. Saving a list creates a
+        private collection. Journal history imports use a separate review and
+        send the submitted records to Ludex.
       </p>
       <h2>Report a problem</h2>
       <p>
         Use activity options to report content or block an account. A moderator
-        can review reports using the restricted workspace. The beta operator
-        must provide a support contact before distributing the cloud release.
+        can review reports using the restricted workspace.
       </p>
       <Link className="button" href="/settings/">
         Open privacy and account settings
