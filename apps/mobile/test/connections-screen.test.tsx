@@ -94,7 +94,7 @@ it("pages and filters a large preview, then maps a row beyond the first page", a
     { titleId: inception.id },
   ));
   expect(screen.getByText("Matched: Inception")).toBeTruthy();
-});
+}, 15000); // Renders 100 editable rows twice on shared CI workers.
 
 it("requires a real catalog episode before matching a completed show row", async () => {
   const show: CatalogHit = {

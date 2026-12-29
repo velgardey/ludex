@@ -141,17 +141,50 @@ func reverseMessages(messages []Message) {
 	}
 }
 
+func lockConversation(ctx context.Context, tx pgx.Tx, userID string) (string, error) {
+	conversationID := uuid.NewString()
+	if _, err := tx.Exec(ctx, `INSERT INTO assistant_conversations(id, user_id) VALUES($1, $2) ON CONFLICT(user_id) DO NOTHING`, conversationID, userID); err != nil {
+		return "", err
+	}
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM assistant_conversations WHERE user_id = $1 FOR UPDATE`, userID).Scan(&conversationID); err != nil {
+		return "", err
+	}
+	return conversationID, nil
+}
+
+// Title chats have no stored messages. Count their reservations instead, with
+// a one-minute lease (the maximum provider timeout) for ambiguous failures.
+func checkRequestLimits(ctx context.Context, tx pgx.Tx, conversationID string, limits Limits) error {
+	var pending, recent int
+	err := tx.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE status = 'pending'), count(*) FILTER (WHERE created_at > now() - interval '1 minute')
+		FROM (
+			SELECT status, created_at FROM assistant_requests WHERE conversation_id = $1
+			UNION ALL
+			SELECT CASE WHEN status = 'reserved' THEN 'pending' ELSE 'completed' END, created_at
+			FROM assistant_budget_reservations
+			WHERE conversation_id = $1 AND starts_with(request_id, $2) AND created_at > now() - interval '1 minute'
+		) requests`, conversationID, titleRequestPrefix).Scan(&pending, &recent)
+	if err != nil {
+		return err
+	}
+	if limits.MaxConcurrentRequests > 0 && pending >= limits.MaxConcurrentRequests {
+		return ErrRequestInProgress
+	}
+	if limits.RequestsPerMinute > 0 && recent >= limits.RequestsPerMinute {
+		return ErrRateLimited
+	}
+	return nil
+}
+
 func (s serviceStore) beginRequest(ctx context.Context, userID, requestID, text string, limits Limits, historyLimit int) (*beginRequestResult, error) {
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	conversationID := uuid.NewString()
-	if _, err := tx.Exec(ctx, `INSERT INTO assistant_conversations(id, user_id) VALUES($1, $2) ON CONFLICT(user_id) DO NOTHING`, conversationID, userID); err != nil {
-		return nil, err
-	}
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM assistant_conversations WHERE user_id = $1 FOR UPDATE`, userID).Scan(&conversationID); err != nil {
+	conversationID, err := lockConversation(ctx, tx, userID)
+	if err != nil {
 		return nil, err
 	}
 	var existing struct {
@@ -186,18 +219,8 @@ func (s serviceStore) beginRequest(ctx context.Context, userID, requestID, text 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	var pending, recent int
-	err = tx.QueryRow(ctx, `
-		SELECT count(*) FILTER (WHERE status = 'pending'), count(*) FILTER (WHERE created_at > now() - interval '1 minute')
-		FROM assistant_requests WHERE conversation_id = $1`, conversationID).Scan(&pending, &recent)
-	if err != nil {
+	if err := checkRequestLimits(ctx, tx, conversationID, limits); err != nil {
 		return nil, err
-	}
-	if limits.MaxConcurrentRequests > 0 && pending >= limits.MaxConcurrentRequests {
-		return nil, ErrRequestInProgress
-	}
-	if limits.RequestsPerMinute > 0 && recent >= limits.RequestsPerMinute {
-		return nil, ErrRateLimited
 	}
 	prior, err := s.messagesTx(ctx, tx, conversationID, historyLimit)
 	if err != nil {

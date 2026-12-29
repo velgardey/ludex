@@ -41,7 +41,7 @@ export function ProfileView({
       {viewer ? (
         <View style={profileStyles.viewerNote}>
           <Text style={[styles.metadata, { textAlign: "center" }]}>
-            Public viewer preview · current visible shelves
+            Only public shelves are shown.
           </Text>
         </View>
       ) : null}
@@ -64,7 +64,7 @@ export function ProfileView({
                 {s.title}
               </Text>
               <Text style={profileStyles.shelfType}>
-                {s.layout === "spread" ? "An ordered journey" : "In the rotation"}
+                {s.itemIds.length} {s.itemIds.length === 1 ? "title" : "titles"}
               </Text>
             </View>
             <View style={profileStyles.audienceMeta}>
@@ -83,7 +83,7 @@ export function ProfileView({
                 s.layout === "spread" ? (
                   <Landscape key={t.id} title={t} />
                 ) : (
-                <Cover key={t.id} title={t} width={108} />
+                  <Cover key={t.id} title={t} width={108} />
                 ),
               )}
           </ScrollView>
@@ -93,10 +93,10 @@ export function ProfileView({
         <Text style={[styles.metadata, { textAlign: "center", marginTop: 18 }]}>
           {viewer
             ? "No public shelves are visible."
-            : "Build a shelf of films, TV, games, or an ordered journey across them."}
+            : "Add a shelf in your showcase to display films, series or games."}
         </Text>
       ) : null}
-  </>
+    </>
   );
 }
 

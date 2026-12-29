@@ -21,15 +21,19 @@ test("private movie log remains off feed and receipt undo persists", async ({
   );
   const page = await c.newPage();
   try {
-    await page.goto("/discover/");
-    await page
-      .getByRole("button", { name: /Dune: Part Two/ })
-      .first()
-      .click();
+    const catalog = await request.get(`${api}/catalog/search`);
+    const movies: {media: string; id: string}[] = await catalog.json();
+    const film = movies.find(title => title.media === "movie")!;
+    await page.goto(`/title/?id=${encodeURIComponent(film.id)}`);
     await page.getByRole("button", { name: "Log film", exact: true }).click();
     await expect(
-      page.getByRole("combobox", { name: "Audience", exact: true }),
-    ).toHaveValue("private");
+      page.getByRole("radio", { name: "Only me", exact: true }),
+    ).toBeChecked();
+    const rating = page.getByRole("slider", { name: "Rating" });
+    await expect(rating).toHaveAttribute("aria-valuetext", "Unrated");
+    await rating.press("End");
+    await rating.press("ArrowLeft");
+    await expect(rating).toHaveValue("9.5");
     await page
       .getByRole("button", { name: "Save to journal", exact: true })
       .click();
@@ -39,7 +43,9 @@ test("private movie log remains off feed and receipt undo persists", async ({
     let list = await request.get(`${api}/library`, {
       headers: { Authorization: `Bearer ${s.token}` },
     });
-    expect((await list.json())[0].runs[0].movieViewed).toBe(true);
+    const entry = (await list.json())[0];
+    expect(entry.runs[0].movieViewed).toBe(true);
+    expect(entry.rating).toBe(9.5);
     await page.getByRole("button", { name: "Undo log", exact: true }).click();
     await expect(page.getByText("Log undone", { exact: true })).toBeVisible();
     list = await request.get(`${api}/library`, {
@@ -65,19 +71,20 @@ test("mobile layout and reduced motion preserve usable feed navigation", async (
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "A life in stories." }),
+    page.getByRole("heading", { name: /^A life in stories\s*\.$/ }),
   ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await expect(page.getByRole("navigation", { name: "Mobile navigation" })).toHaveText("");
   await page
     .getByRole("navigation", { name: "Mobile navigation" })
     .getByRole("button", { name: "Showcase", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Mara Chen", exact: true }),
+    page.getByRole("heading", { name: "Your showcase", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -107,6 +114,17 @@ test("browser export downloads authenticated owner journal", async ({
   try {
     const page = await c.newPage();
     await page.goto("/settings/");
+    const region = page.getByLabel("Home region");
+    await region.selectOption("GB");
+    for (const width of [320, 390, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(region).toHaveValue("GB");
+      expect(await region.evaluate(el => {
+        const field = el.getBoundingClientRect();
+        const parent = el.closest("section")!.getBoundingClientRect();
+        return field.left >= parent.left && field.right <= Math.min(parent.right, innerWidth) + 1;
+      })).toBe(true);
+    }
     const download = page.waitForEvent("download", { timeout: 5000 });
     await page
       .getByRole("button", { name: "Export my journal", exact: true })

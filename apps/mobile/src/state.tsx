@@ -93,7 +93,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
   const [pending, setPending] = useState<Pending[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [systemReduced, setSystemReduced] = useState(false);
+  const [systemReduced, setSystemReduced] = useState(true);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setSystemReduced);
     const sub = AccessibilityInfo.addEventListener(
@@ -105,7 +105,8 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
   const closeRef = useRef<null | (() => Promise<void>)>(null);
   const draining = useRef(false);
-  const identity = useRef<string | null>(null);
+  // Compare session instances so a later login to the same account is isolated.
+  const identity = useRef<Session | null>(null);
   const refreshFailures = useRef(0);
   const retryAfter = useRef<number | undefined>(undefined);
   const feedRef = useRef(feed);
@@ -126,23 +127,29 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     async (s: Session) => {
       await closeRef.current?.();
       reset();
-      identity.current = s.user.id;
+      identity.current = s;
       client.setToken(s.token);
       setSession(s);
       const opened = await openOwnerStore(s.user.id);
-      if (identity.current !== s.user.id) {
+      if (identity.current !== s) {
         await opened.close();
         return;
       }
       closeRef.current = opened.close;
+      const [items, titles, prefs, queued, profile] = await Promise.all([
+        opened.store.cached<LibraryItem[]>("library"),
+        opened.store.cached<CatalogHit[]>("catalog"),
+        opened.store.cached<Record<string, unknown>>("settings"),
+        opened.store.pending(),
+        opened.store.cached<Showcase>("showcase"),
+      ]);
+      if (identity.current !== s) return;
       setStore(opened.store);
-      setLibrary((await opened.store.cached<LibraryItem[]>("library")) ?? []);
-      setCatalog((await opened.store.cached<CatalogHit[]>("catalog")) ?? []);
-      setSettings(
-        (await opened.store.cached<Record<string, unknown>>("settings")) ?? {},
-      );
-      setPending(await opened.store.pending());
-      setShowcase(await opened.store.cached<Showcase>("showcase"));
+      setLibrary(items ?? []);
+      setCatalog(titles ?? []);
+      setSettings(prefs ?? {});
+      setPending(queued);
+      setShowcase(profile);
     },
     [client, reset],
   );
@@ -158,11 +165,13 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     };
   }, [attach]);
   const updatePending = useCallback(async () => {
-    if (store) setPending(await store.pending());
-  }, [store]);
+    if (!store || identity.current !== session) return;
+    const queued = await store.pending();
+    if (identity.current === session) setPending(queued);
+  }, [session, store]);
   const refresh = useCallback(
     async (replace = false) => {
-      if (!session || !store) return;
+      if (!session || !store || identity.current !== session) return;
       const owner = session.user.id;
       try {
         const [titles, items, page, profile, prefs] = await Promise.all([
@@ -172,14 +181,14 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
           client.readShowcase(owner),
           client.getSettings(),
         ]);
-        if (identity.current !== owner) return;
+        if (identity.current !== session) return;
         const missing = items.filter(
           (entry) => !titles.some((t) => t.id === entry.titleId),
         );
         const resolved = await Promise.allSettled(
           missing.map((entry) => client.getTitle(entry.titleId)),
         );
-        if (identity.current !== owner) return;
+        if (identity.current !== session) return;
         const allTitles = [
           ...titles,
           ...resolved.flatMap((r) =>
@@ -196,8 +205,11 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
           store.cache("settings", prefs),
           store.cache("showcase", profile),
         ]);
-        if (replace || !feedRef.current.items.length) setFeed(page);
-        else {
+        if (identity.current !== session) return;
+        if (replace || !feedRef.current.items.length) {
+          setFeed(page);
+          setNewFeed(null);
+        } else {
           const refreshed = offerRefresh(feedRef.current, page);
           setFeed(refreshed.displayed);
           setNewFeed(refreshed.offered);
@@ -206,7 +218,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
         refreshFailures.current = 0;
         retryAfter.current = undefined;
       } catch (e) {
-        if (identity.current !== owner) return;
+        if (identity.current !== session) return;
         setError(e instanceof Error ? e.message : "Connection unavailable");
         refreshFailures.current++;
         retryAfter.current =
@@ -215,6 +227,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
           client.setToken(null);
           await clearSession();
           await store.purge();
+          if (identity.current !== session) return;
           identity.current = null;
           setSession(null);
           reset();
@@ -225,14 +238,16 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     [session, store, client, settings.region, reset],
   );
   const sync = useCallback(async () => {
-    if (!session || !store || draining.current) return;
+    if (!session || !store || identity.current !== session || draining.current) return;
     draining.current = true;
     try {
       const result = await drain(store, (entry) =>
         entry.kind === "progress"
           ? client.applyProgress(entry.payload as ProgressCommand)
           : client.editLibrary(entry.payload as LibraryEditCommand),
+        () => identity.current === session,
       );
+      if (identity.current !== session) return;
       for (const receipt of result.acceptedResults) {
         if (receipt.status === "accepted") {
           await store.saveDraft("undo:" + receipt.commandId, receipt);
@@ -247,7 +262,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
         }
       }
       await updatePending();
-      if (result.accepted) {
+      if (result.accepted && identity.current === session) {
         setNotice(`${result.accepted} saved to your journal`);
         await refresh();
       }
@@ -356,7 +371,9 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     closeRef.current = null;
   };
   const loadPreview = async () => {
-    setCatalog(await client.searchCatalog());
+    const titles = await client.searchCatalog();
+    if (identity.current) return;
+    setCatalog(titles);
     setPreview(null);
     setFeed(emptyFeed);
     setShowcase(null);
@@ -365,23 +382,26 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     kind: "progress" | "library",
     command: ProgressCommand | LibraryEditCommand,
   ) => {
-    if (!store || !session) throw new Error("Sign in to save your journal.");
+    if (!store || !session || identity.current !== session) throw new Error("Sign in to save your journal.");
     await store.enqueue(kind, command);
     await updatePending();
+    if (identity.current !== session) return;
     setNotice("Saved on this device • waiting to sync");
     if (settings.haptics)
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     void sync();
   };
   const saveSettings = async (value: Record<string, unknown>) => {
+    if (!session || identity.current !== session) return;
     const saved = await client.saveSettings(value);
+    if (identity.current !== session) return;
     setSettings(saved);
     await store?.cache("settings", saved);
-    setNotice("Preferences saved");
+    if (identity.current === session) setNotice("Preferences saved");
   };
   const value: Context = {
     client,
-    reducedMotion: systemReduced || Boolean(settings.reducedMotion),
+    reducedMotion: !ready || systemReduced || Boolean(settings.reducedMotion),
     session,
     ready,
     preview,
@@ -402,7 +422,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     loadPreview,
     refresh,
     acceptFeed: () => {
-      if (newFeed) {
+      if (session && identity.current === session && newFeed) {
         setFeed(newFeed);
         setNewFeed(null);
       }
@@ -411,7 +431,9 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     sync,
     setNotice,
     saveSettings,
-    setShowcase,
+    setShowcase: (next) => {
+      if (session && identity.current === session) setShowcase(next);
+    },
     updatePending,
   };
   return <State.Provider value={value}>{children}</State.Provider>;

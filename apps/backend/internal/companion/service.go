@@ -41,6 +41,7 @@ func New(db *pgxpool.Pool, cfg Config) http.Handler {
 	router.Get("/history", service.history)
 	router.Get("/messages", service.history)
 	router.Post("/messages", service.message)
+	router.Post("/title-chat", service.titleChat)
 	router.Post("/reset", service.reset)
 	router.Post("/actions/{actionID}/confirm", service.confirmAction)
 	router.Post("/actions/{actionID}/reject", service.rejectAction)
@@ -146,7 +147,7 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 	}
 	request.Text = cleanString(request.Text)
 	request.RequestID = strings.TrimSpace(request.RequestID)
-	if request.Text == "" || utf8.RuneCountInString(request.Text) > s.cfg.MaxInputCharacters || len(request.RequestID) == 0 || len(request.RequestID) > 128 || hasControl(request.RequestID) {
+	if request.Text == "" || utf8.RuneCountInString(request.Text) > s.cfg.MaxInputCharacters || len(request.RequestID) == 0 || len(request.RequestID) > 128 || hasControl(request.RequestID) || strings.HasPrefix(request.RequestID, titleRequestPrefix) {
 		writeError(w, http.StatusBadRequest, "invalid-assistant-message", "The message or requestId is outside the accepted limits.", 0)
 		return
 	}
@@ -181,11 +182,16 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 		fallback      bool
 		status        string
 	)
-	if !s.responsesReady() || !s.cloudAllowed(r.Context(), userID) {
+	var prompt string
+	var supplied retrievalResult
+	if s.responsesReady() && s.cloudAllowed(r.Context(), userID) {
+		prompt, supplied = retrieved.cloudContext(request.Text, s.cfg.Limits.MaxContextTokens)
+	}
+	if prompt == "" {
 		assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
 		fallback, status = true, "fallback"
 	} else {
-		reply, callErr := s.callResponses(r.Context(), userID, request.RequestID, buildSystemPrompt(retrieved.Docs), begin.priorMessages, request.Text)
+		reply, callErr := s.callResponses(r.Context(), userID, request.RequestID, prompt, begin.priorMessages, request.Text)
 		if errors.Is(callErr, ErrAllowanceExhausted) {
 			assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
 			fallback, status = true, "allowance-exhausted"
@@ -195,8 +201,8 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 			return
 		} else {
 			assistantText = cleanString(reply.Text)
-			citations = filterCitations(reply.Citations, retrieved.Docs)
-			proposals = validateActionProposals(userID, reply.Actions, retrieved.Records, time.Now().Add(s.cfg.MaxProposalAge))
+			citations = filterCitations(reply.Citations, supplied.Docs)
+			proposals = validateActionProposals(userID, reply.Actions, supplied.Records, time.Now().Add(s.cfg.MaxProposalAge))
 			status = "ready"
 		}
 	}

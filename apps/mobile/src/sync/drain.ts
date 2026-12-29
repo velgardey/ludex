@@ -3,14 +3,17 @@ import type { OwnerStore, Pending } from "../storage/outbox";
 export async function drain(
   store: OwnerStore,
   send: (entry: Pending) => Promise<CommandResult>,
+  isCurrent: () => boolean = () => true,
 ) {
   let accepted = 0,
     failed = 0;
   const acceptedResults: CommandResult[] = [];
   for (const entry of await store.pending()) {
+    if (!isCurrent()) break;
     if (entry.status !== "pending") continue;
     try {
       const result = await send(entry);
+      if (!isCurrent()) break;
       if (result.status === "accepted") {
         await store.acknowledge(entry.commandId);
         accepted++;
@@ -26,6 +29,7 @@ export async function drain(
         failed++;
       }
     } catch (error) {
+      if (!isCurrent()) break;
       failed++;
       const status =
         error && typeof error === "object" && "status" in error

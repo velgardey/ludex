@@ -2,13 +2,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowDown,
+  ArrowsClockwise,
   ArrowRight,
   ArrowUpRight,
   Bell,
   BookmarkSimple,
   Check,
   Compass,
+  SquaresFour,
   FilmSlate,
   GameController,
   GearSix,
@@ -33,16 +34,21 @@ import {
 import { makeLog } from "./commands";
 import { Feed } from "./components/Feed";
 import { PremiereStage } from "./components/PremiereStage";
+import { LogPicker } from "./components/LogPicker";
+import { Browse } from "./components/Browse";
 import { Library } from "./components/Library";
 import { Profile } from "./components/Profile";
 import { Companion } from "./components/Companion";
+import { TitleDetails, type Credit } from "./components/TitleDetails";
+import { TitleChat } from "./components/TitleChat";
 import { Connections } from "./components/Connections";
 import { Plans } from "./components/Plans";
 import { AuthForm, LogForm, ShowcaseEditor } from "./components/Forms";
-import { Artwork, Avatar, Empty, Modal } from "./components/Primitives";
+import { ArtworkEnabled, Artwork, Avatar, Empty, Modal } from "./components/Primitives";
 type Page =
   | "feed"
   | "library"
+  | "browse"
   | "discover"
   | "profile"
   | "title"
@@ -54,6 +60,7 @@ type Page =
 const navigation = [
   { id: "feed", label: "Feed", icon: House },
   { id: "library", label: "Library", icon: Stack },
+  { id: "browse", label: "Browse", icon: SquaresFour },
   { id: "discover", label: "Discover", icon: Compass },
   { id: "profile", label: "Showcase", icon: BookmarkSimple },
 ] as const;
@@ -61,8 +68,10 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
   const data = useLudex();
   const { session, catalog, feed, library, people, showcase, client } = data;
   const [page, setPage] = useState<Page>(initialPage),
-    [auth, setAuth] = useState(false),
+    [auth, setAuth] = useState<boolean | "login">(false),
+    [choosingLog, setChoosingLog] = useState(false),
     [logTitle, setLogTitle] = useState<CatalogHit | null>(null),
+    [credit, setCredit] = useState<Credit>(),
     [detail, setDetail] = useState<CatalogHit | null>(null),
     [profileUser, setProfileUser] = useState<User | null>(null),
     [editing, setEditing] = useState(false),
@@ -77,7 +86,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       { id: string; text?: string; author: User; detailHidden: boolean }[]
     >([]),
     [menuActivity, setMenuActivity] = useState<Activity | null>(null),
-    [companion, setCompanion] = useState(false),
+    [companion, setCompanion] = useState<{prompt: string; user?: string} | null>(null),
+    [chat, setChat] = useState<{title: CatalogHit; owner: string} | null>(null),
     [connections, setConnections] = useState(false),
     [settings, setSettings] = useState<Record<string, unknown>>({}),
     [notifications, setNotifications] = useState(false),
@@ -92,6 +102,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     [inboxError, setInboxError] = useState(""),
     [reviewTitle, setReviewTitle] = useState<CatalogHit | null>(null),
     [undo, setUndo] = useState<{
+      title: CatalogHit;
+      owner: string;
       eventId: string;
       titleId: string;
       version: number;
@@ -109,6 +121,17 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
   useLayoutEffect(() => {
     accountToken.current = session?.token;
   }, [session?.token]);
+  useEffect(() => {
+    // Let Escape dismiss the native picker before Radix dismisses its dialog.
+    if (!CSS.supports("selector(select:open)")) return;
+    const keepDialog = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && document.querySelector('[role="dialog"] select:open')) {
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", keepDialog, true);
+    return () => window.removeEventListener("keydown", keepDialog, true);
+  }, []);
   useEffect(() => {
     let active = true;
     if (!notifications || !session) return;
@@ -216,6 +239,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     if (!session) setAuth(true);
     else fn();
   };
+  const chooseLog = () => requireAccount(() => setChoosingLog(true));
   const run = async (fn: () => Promise<unknown>, msg: string) => {
     try {
       const result = await fn();
@@ -241,10 +265,15 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     }
   };
   const go = (next: Page) => {
+    if (next !== "browse") setCredit(undefined);
     scrollPositions.current[page] = window.scrollY;
     setPage(next);
+    document.getElementById("journal")?.focus({ preventScroll: true });
     setMedia("All");
     setSearch("");
+    setSearchTitles(null);
+    setSearchPending(false);
+    setSearchError("");
     setProfileUser(null);
     setProfileShowcase(null);
     window.history.pushState(null, "", next === "feed" ? "/" : `/${next}/`);
@@ -340,6 +369,14 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         if (owner === accountToken.current) setReplies([]);
       });
   };
+  function updateSearch(query: string, format: string) {
+    if (query === search && format === media) return;
+    setSearch(query);
+    setMedia(format);
+    setSearchTitles(null);
+    setSearchError("");
+    setSearchPending(true);
+  }
   const activeProfile = profileUser ?? session?.user ?? people[0];
   const activeShowcase = profileUser ? profileShowcase : showcase;
   useEffect(() => {
@@ -364,8 +401,10 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           setSearchError("");
         }
       } catch (e) {
-        if (active)
+        if (active) {
+          setSearchTitles(null);
           setSearchError(e instanceof Error ? e.message : "Search unavailable");
+        }
       } finally {
         if (active) setSearchPending(false);
       }
@@ -384,15 +423,29 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             : media === "Series"
               ? "show"
               : "game")) &&
-      t.title.toLowerCase().includes(search.toLowerCase()),
+      (searchTitles !== null || t.title.toLowerCase().includes(search.trim().toLowerCase())),
   );
-  const current = catalog.filter((t) =>
-    library.some((i) => i.titleId === t.id && i.state === "active"),
-  );
+  function talkAbout(title: CatalogHit) {
+    setDetail(null);
+    setToast("");
+    if (session) setChat({ title, owner: session.user.id });
+    else setAuth("login");
+  }
+  function askCompanion(prompt: string) {
+    setCompanion({ prompt, user: session?.user.id });
+  }
+  const byTitle = new Map(catalog.map(t => [t.id, t]));
+  const current = library
+    .filter(i => !i.archived && i.state === "active")
+    .sort((a,b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+    .map(i => byTitle.get(i.titleId))
+    .filter(t => t !== undefined);
   const railWorks = session ? current : catalog.slice(1, 3);
   return (
+    <ArtworkEnabled value={artEnabled}>
     <div className={`app-shell ${page === "profile" ? "profile-page" : ""}`}>
-      <aside className="sidebar">
+      <a href="#journal" className="skip-link">Skip to content</a>
+      <aside className="sidebar" aria-label="Journal controls">
         <Link href="/" className="brand" aria-label="Ludex home">
           ludex
           <FilmSlate size={24} weight="fill" />
@@ -402,6 +455,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           {navigation.map((n) => (
             <button
               key={n.id}
+              aria-current={page === n.id ? "page" : undefined}
               className={`nav-item ${page === n.id ? "active" : ""}`}
               onClick={() => go(n.id)}
             >
@@ -413,23 +467,12 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         </nav>
         <button
           className="log-button"
-          onClick={() => requireAccount(() => setLogTitle(catalog[0]))}
+          onClick={chooseLog}
         >
-          <Plus size={20} /> Log a moment
+          <Plus size={20} /> Log an entry
         </button>
-        <div className="sidebar-lounge">
-          <span className="lounge-symbol">
-            <FilmSlate size={25} />
-          </span>
-          <p>
-            After hours,
-            <br />
-            together.
-          </p>
-          <span>Films. Series. Games.</span>
-        </div>
-        <button className="assistant-entry" onClick={() => setCompanion(true)}>
-          <Sparkle size={18} />
+        <button className="assistant-entry" onClick={() => askCompanion("")}>
+          {artEnabled ? <span className="luna-mark" aria-hidden /> : <Sparkle size={18} />}
           <span>Your companion</span>
           <ArrowUpRight size={15} />
         </button>
@@ -444,7 +487,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             />
             <span>
               <strong>
-                {session?.user.displayName ?? "Make yourself at home"}
+                {session?.user.displayName ?? "Guest"}
               </strong>
               <small>
                 {session ? "Your personal journal" : "Join the private beta"}
@@ -462,17 +505,20 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           </div>
           <div className="breadcrumbs">
             {page === "feed"
-              ? "The social journal"
+              ? "Journal"
               : page === "profile"
-                ? "The personal program"
+                ? "Showcase"
                 : page === "library"
                   ? "Your collection"
-                  : "Find your next story"}
+                  : "Browse Ludex"}
           </div>
           <div className="topbar-actions">
+            <button className="icon-button mobile-luna" aria-label="Your companion" onClick={() => askCompanion("")}>
+              {artEnabled ? <span className="luna-mark" aria-hidden /> : <Sparkle size={20} />}
+            </button>
             <button
               className="icon-button"
-              aria-label="Search Ludex"
+              aria-label="Search Ludex" aria-current={page === "discover" ? "page" : undefined}
               onClick={() => go("discover")}
             >
               <MagnifyingGlass size={21} />
@@ -504,28 +550,27 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           </div>
         </header>
         <div
-          className={`content-layout ${page === "profile" ? "wide-content" : ""}`}
+          className={`content-layout ${page === "profile" || page === "browse" ? "wide-content" : ""}`}
         >
-          <main className="main-content">
+          <main className="main-content" id="journal" tabIndex={-1}>
             {!session && (
               <div className="preview-label">
-                <span className="preview-dot" /> Sample journal{" "}
+                <em>Guest mode</em>
                 <span>
-                  Explore the atmosphere. Your own journal starts fresh.
+                  Save titles and follow friends.
                 </span>
-                <button onClick={() => setAuth(true)}>
-                  Create yours <ArrowUpRight size={12} />
+                <button onClick={() => setAuth("login")}>
+                  Sign in <ArrowUpRight size={12} />
                 </button>
               </div>
             )}
             {data.error && (
-              <div className="connection-error">
+              <div className="connection-error" role="alert">
                 <WarningCircle size={18} />
                 <div>
                   <strong>We couldn’t reach your journal.</strong>
                   <p>
-                    {data.error} Start the local API with{" "}
-                    <code>pnpm dev:api</code>.
+                    {data.error}
                   </p>
                 </div>
                 <button onClick={() => void data.refresh()}>Retry</button>
@@ -538,14 +583,32 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   artEnabled={artEnabled}
                   catalog={catalog}
                   onTitle={openTitle}
-                  onAction={() => requireAccount(() => setLogTitle(catalog[0]))}
+                  onAction={chooseLog}
                 />
+                {!session ? (
+                  <section className="guest-program">
+                    <div className="section-heading">
+                      <h2>On the program</h2>
+                      <button onClick={() => go("browse")}>Browse all <ArrowUpRight size={16} /></button>
+                    </div>
+                    {catalog.slice(0, 5).map((title, index) => (
+                      <button key={title.id} className="program-row" onClick={() => openTitle(title)}>
+                        <span aria-hidden="true">0{index+1}</span>
+                        <strong>{title.title}</strong>
+                        <small>{title.media === "game" ? "Game" : title.media === "movie" ? "Film" : "Series"}</small>
+                        <ArrowUpRight size={17} />
+                      </button>
+                    ))}
+                    {!catalog.length && <p>Explore the catalog or start a journal to collect your favorites.</p>}
+                  </section>
+                ) : <>
                 <div className="feed-filter">
                   <div>
                     <button
                       className={
                         data.feedFilter === "following" ? "selected" : ""
                       }
+                      aria-pressed={data.feedFilter === "following"}
                       onClick={() => data.setFeedFilter("following")}
                     >
                       Following
@@ -554,6 +617,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                       className={
                         data.feedFilter === "friends" ? "selected" : ""
                       }
+                      aria-pressed={data.feedFilter === "friends"}
                       onClick={() => data.setFeedFilter("friends")}
                     >
                       Friends
@@ -563,7 +627,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                     className="feed-order"
                     onClick={() => void data.refresh()}
                   >
-                    Latest first <ArrowDown size={13} />
+                    Refresh <ArrowsClockwise size={13} />
                   </button>
                 </div>
                 {session && data.newFeed && (
@@ -591,17 +655,31 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   onDiscuss={showDiscussion}
                   onMenu={setMenuActivity}
                 />
+                </>}
               </>
+            )}
+            {page === "browse" && (
+              <Browse key={JSON.stringify(credit)} credit={credit} client={client} catalog={catalog} library={library} onTitle={openTitle} />
             )}
             {page === "library" && (
               <Library
+                onAsk={askCompanion}
                 catalog={catalog}
                 items={library}
+                onAdd={chooseLog}
                 onTitle={openTitle}
                 onLog={(t) => requireAccount(() => setLogTitle(t))}
                 onEdit={editItem}
                 isPreview={!session}
               />
+            )}
+            {page === "profile" && !activeProfile && data.ready && (
+              <section className="guest-showcase">
+                {artEnabled && <div className="showcase-illustration" aria-hidden="true" />}
+                <h1>Your <em>showcase</em></h1>
+                <p>Choose a featured title and arrange your favorite films, shows and games.</p>
+                <button className="button" onClick={() => setAuth(true)}>Create your showcase</button>
+              </section>
             )}
             {page === "profile" && activeProfile && (
               <Profile
@@ -650,18 +728,19 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   <MagnifyingGlass size={21} />
                   <input
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => updateSearch(e.target.value, media)}
                     placeholder="Find films, series, games and people"
                     aria-label="Search catalog"
                   />
-                  <span>/</span>
+
                 </label>
                 <div className="content-toolbar">
                   <div className="segmented">
                     {["All", "Films", "Series", "Games"].map((f) => (
                       <button
+                        aria-pressed={media === f}
                         className={media === f ? "selected" : ""}
-                        onClick={() => setMedia(f)}
+                        onClick={() => updateSearch(search, f)}
                         key={f}
                       >
                         {f}
@@ -674,6 +753,11 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                     <p role="status">Searching the catalog…</p>
                   ) : null}
                   {searchError ? <p role="alert">{searchError}</p> : null}
+                  {!searchPending && !searchError && searchTitles && !filteredCatalog.length && (
+                    <p role="status" className="no-results">
+                      {search ? "No matching titles. Try a shorter name or another format." : "No titles available for this selection yet."}
+                    </p>
+                  )}
                   {filteredCatalog.map((t) => (
                     <button
                       className="discover-title"
@@ -690,8 +774,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                 </div>
                 <section className="people-section">
                   <div className="section-heading">
-                    <h2>Good taste travels.</h2>
-                    <span>Find your people</span>
+                    <h2>Members</h2>
+                    <span>Browse profiles</span>
                   </div>
                   {people
                     .filter(
@@ -708,7 +792,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                           <span>
                             <strong>{u.displayName}</strong>
                             <small>
-                              {u.bio ?? "Collecting stories, one at a time."}
+                              {u.bio ?? "Ludex member"}
                             </small>
                           </span>
                         </button>
@@ -807,7 +891,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                       </button>
                     </section>
                     <section>
-                      <h2>Your data belongs to you</h2>
+                      <h2>Export journal</h2>
                       <p>
                         Export your library, logs, reviews and source records.
                       </p>
@@ -837,10 +921,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                       </button>
                     </section>
                     <section>
-                      <h2>Bring your world together</h2>
+                      <h2>Imports and plans</h2>
                       <p>
-                        Import the journal you already keep. Plan the next story
-                        with your friends.
+                        Move your viewing history here or schedule a watch party.
                       </p>
                       <button
                         className="button secondary"
@@ -853,6 +936,13 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                         onClick={() => go("plan")}
                       >
                         Shared watch & play plans <ArrowUpRight size={16} />
+                      </button>
+                    </section>
+                    <section>
+                      <h2>Cloud replies</h2>
+                      <p>Manage Luna’s access to your journal and clear saved companion messages.</p>
+                      <button className="button secondary" onClick={() => askCompanion("")}>
+                        Manage cloud context <ArrowUpRight size={16} />
                       </button>
                     </section>
                     <section>
@@ -878,6 +968,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                           setMenuActivity(null);
                           setEditing(false);
                           setSettings({});
+                          setSettingsToken(null);
+                          setChoosingLog(false);
                           document.documentElement.classList.remove(
                             "reduce-motion",
                             "low-data",
@@ -952,16 +1044,16 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
               <span>ludex</span>
               <p>Your film, series and game journal.</p>
               <small>
-                Invited beta · Films, series & games ·{" "}
+                Private beta ·{" "}
                 <Link href="/privacy/">Privacy</Link>
               </small>
             </footer>
           </main>
-          {page !== "profile" && (
-            <aside className="right-rail">
+          {page !== "profile" && page !== "browse" && (
+            <aside className="right-rail" aria-label="Titles and people">
               <div className="rail-heading">
-                <h2>In progress</h2>
-                <span>{session ? "From your library" : "Sample library"}</span>
+                <h2>{session ? "In progress" : "Explore titles"}</h2>
+                <span>{session ? "From your library" : "Catalog picks"}</span>
               </div>
               {railWorks.length ? (
                 railWorks.map((t) => (
@@ -978,7 +1070,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                         ) : (
                           <Television size={13} />
                         )}{" "}
-                        {t.media === "game" ? "Playing" : "Watching"}
+                        {session ? (t.media === "game" ? "Playing" : "Watching") : t.media}
                       </span>
                       <h3>{t.title}</h3>
                       <p>
@@ -986,19 +1078,20 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                         {t.genres?.slice(0, 2).join(" / ") ?? t.media}
                       </p>
                       <span className="continue-text">
-                        Continue your journal <ArrowRight size={13} />
+                        {session ? "Continue your journal" : "View details"} <ArrowRight size={13} />
                       </span>
                     </div>
                   </button>
                 ))
               ) : (
                 <p className="rail-empty">
-                  Your current stories will live here. Log something to begin.
+                  Log an episode or game session to pick it up here.
                 </p>
               )}
               <div className="rail-divider" />
+              {people.some(u => u.id !== session?.user.id) && <>
               <div className="rail-heading">
-                <h2>Taste worth following</h2>
+                <h2>Members</h2>
                 <button onClick={() => go("discover")}>
                   Explore <ArrowUpRight size={13} />
                 </button>
@@ -1013,7 +1106,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                       <span>
                         <strong>{u.displayName}</strong>
                         <small>
-                          {u.bio?.slice(0, 36) ?? "A fellow story collector"}
+                          {u.bio?.slice(0, 36) ?? "Ludex member"}
                         </small>
                       </span>
                     </button>
@@ -1030,21 +1123,20 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                     </button>
                   </div>
                 ))}
+              </>}
               <div
-                className="lounge-invite"
+                className={artEnabled ? "lounge-invite with-art" : "lounge-invite"}
                 style={{
                   backgroundImage: artEnabled
-                    ? "linear-gradient(180deg,transparent,#160d20),url(/art/premiere.webp)"
+                    ? "url(/art/club.webp)"
                     : undefined,
                 }}
               >
                 <FilmSlate size={23} />
-                <h3>Find your people.</h3>
-                <p>
-                  Explore their showcases. Compare notes. Start a conversation.
-                </p>
+                <h3>Still thinking about it?</h3>
+                <p>Open a title to trade theories or talk through the ending with Luna.</p>
                 <button onClick={() => go("discover")}>
-                  Find your people <ArrowUpRight size={14} />
+                  Find a title <ArrowUpRight size={14} />
                 </button>
               </div>
               <div className="rail-links">
@@ -1052,42 +1144,57 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   Privacy & settings
                 </button>
                 <span>·</span>
-                <button onClick={() => setCompanion(true)}>
-                  About the beta
-                </button>
+                <Link href="/privacy/">Privacy policy</Link>
               </div>
-              <div className="rail-copyright">© 2026 Ludex. Stay curious.</div>
+              <div className="rail-copyright">© 2026 Ludex</div>
             </aside>
           )}
         </div>
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {navigation.map((n) => (
+        {navigation.filter(n => n.id !== "discover").map((n) => (
           <button
             key={n.id}
+            aria-label={n.label}
+            title={n.label}
+            aria-current={page === n.id ? "page" : undefined}
             className={page === n.id ? "active" : ""}
             onClick={() => go(n.id)}
           >
-            <n.icon size={22} weight={page === n.id ? "fill" : "regular"} />
-            <span>{n.label}</span>
+            <n.icon size={24} weight={page === n.id ? "fill" : "regular"} />
           </button>
         ))}
         <button
           className="mobile-log"
-          aria-label="Log a moment"
-          onClick={() => requireAccount(() => setLogTitle(catalog[0]))}
+          aria-label="Log an entry"
+          onClick={chooseLog}
         >
           <Plus size={24} />
         </button>
       </nav>
       <AuthForm
-        open={auth}
+        key={String(auth)}
+        open={Boolean(auth)}
+        initialMode={auth === "login" ? "login" : "signup"}
         onClose={() => setAuth(false)}
         onSubmit={data.authenticate}
         busy={data.busy}
       />
-      {logTitle && (
+      {session && choosingLog && (
+        <LogPicker
+          client={client}
+          titles={[...current, ...catalog.filter(t => !current.includes(t))]}
+          onClose={() => setChoosingLog(false)}
+          onChoose={(title) => {
+            setChoosingLog(false);
+            setLogTitle(title);
+          }}
+        />
+      )}
+      {session && logTitle && (
         <LogForm
+          key={logTitle.id}
+          client={client}
           title={logTitle}
           item={library.find((i) => i.titleId === logTitle.id)}
           onClose={() => setLogTitle(null)}
@@ -1106,14 +1213,16 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   : result.code,
               );
             setUndo({
+              title: logTitle,
+              owner: session.user.id,
               eventId: result.eventId,
               titleId: logTitle.id,
               version: result.version,
             });
             notify(
               input.audience === "private"
-                ? "A moment saved, just for you."
-                : "Your moment is in the journal.",
+                ? "Saved privately."
+                : "Journal entry saved.",
             );
             await data.refresh();
           }}
@@ -1132,61 +1241,34 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             });
             if (result.status !== "accepted")
               throw new Error("Your showcase changed. Refresh and try again.");
-            notify("Your showcase, beautifully yours.");
+            notify("Showcase saved.");
             await data.refresh();
           }}
         />
       )}
       {detail && (
-        <Modal
-          open
+        <TitleDetails
+          key={detail.id}
+          summary={detail}
+          client={client}
+          region={String(settings.region ?? "US")}
+          item={library.find(i => i.titleId === detail.id && !i.archived)}
           onClose={() => setDetail(null)}
-          title={detail.title}
-          description={`${detail.year ?? ""} · ${detail.genres?.join(" / ") ?? detail.media}`}
-          wide
-        >
-          <div className="title-backdrop">
-            <Artwork title={detail} backdrop />
-          </div>
-          <p className="title-synopsis">
-            {detail.synopsis ??
-              "A story to make your own. Save it, log a moment, or add it to your personal program."}
-          </p>
-          <div className="title-actions">
-            <button
-              className="button"
-              onClick={() => {
-                const t = detail;
-                setDetail(null);
-                requireAccount(() => setLogTitle(t));
-              }}
-            >
-              <Plus size={17} /> Log{" "}
-              {detail.media === "show"
-                ? "episode"
-                : detail.media === "game"
-                  ? "session"
-                  : "film"}
-            </button>
-            <button
-              className="button secondary"
-              onClick={() => {
-                const t = detail;
-                setDetail(null);
-                requireAccount(() => setReviewTitle(t));
-              }}
-            >
-              Write a review
-            </button>
-            <button className="button secondary" onClick={() => save(detail)}>
-              <BookmarkSimple size={17} /> Save for later
-            </button>
-          </div>
-          <div className="title-context">
-            <LockSimple size={16} />
-            <p>Your progress stays private until you choose to share.</p>
-          </div>
-        </Modal>
+          onTalk={talkAbout}
+          onLog={title => { setDetail(null); requireAccount(() => setLogTitle(title)); }}
+          onReview={title => { setDetail(null); requireAccount(() => setReviewTitle(title)); }}
+          onSave={title => { if (!session) setDetail(null); save(title); }}
+          onResume={() => {
+            setDetail(null);
+            askCompanion(`Where did I leave off with ${detail.title}?`);
+          }}
+          onCredit={person => {
+            setDetail(null);
+            setCredit(person);
+            go("browse");
+            scrollPositions.current.browse = 0;
+          }}
+        />
       )}
       {discussion && (
         <Modal
@@ -1257,7 +1339,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                 name="reply"
                 required
                 maxLength={2000}
-                placeholder="A thought, a feeling, a recommendation…"
+                placeholder="Write a reply…"
               />
             </label>
             <button className="button" disabled={replyBusy}>
@@ -1270,7 +1352,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         <Modal
           open
           onClose={() => setMenuActivity(null)}
-          title="This moment"
+          title="Entry options"
           description="Keep your corner of Ludex comfortable."
         >
           <div className="menu-actions">
@@ -1307,10 +1389,15 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           </div>
         </Modal>
       )}
+      {session && (
+        <TitleChat key={session.user.id} client={client}
+          title={chat?.owner === session.user.id ? chat.title : null}
+          onClose={() => setChat(null)} />
+      )}
       <Modal
         open={connections}
         onClose={() => setConnections(false)}
-        title="Every story, in one place."
+        title="Imports & connections"
         description="Preview imports and confirm captures before they change your journal."
         wide
       >
@@ -1326,26 +1413,27 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         />
       </Modal>
       <Modal
-        open={companion}
-        onClose={() => setCompanion(false)}
-        title="A companion for your curiosity."
-        description="Recommendations rooted in your journal. Every change waits for your confirmation."
+        open={!!companion && companion.user === session?.user.id}
+        onClose={() => setCompanion(null)}
+        title="Your companion"
+        description="Ask about a title or choose what to play next. You approve any changes."
         wide
       >
         <Companion
+          initialPrompt={companion?.prompt}
           key={session?.user.id ?? "guest"}
           client={client}
           signedIn={Boolean(session)}
           sessionKey={session?.user.id ?? null}
           onSignIn={() => {
-            setCompanion(false);
+            setCompanion(null);
             setAuth(true);
           }}
           onConfirmed={async () => {
             await data.refresh();
           }}
           onTitle={(titleId) => {
-            setCompanion(false);
+            setCompanion(null);
             const title = catalog.find((entry) => entry.id === titleId);
             if (title) openTitle(title);
             else
@@ -1359,12 +1447,12 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       <Modal
         open={notifications}
         onClose={() => setNotifications(false)}
-        title="The quiet corner."
+        title="Notifications"
         description="Direct interactions come first. Ordinary progress stays in your feed."
       >
         {!session ? (
           <Empty
-            title="Your invitations live here."
+            title="No invitations yet"
             description="Sign in to see direct interactions."
           />
         ) : inboxError ? (
@@ -1411,7 +1499,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         <div className="toast" role="status">
           <Check size={18} />
           <span>{toast}</span>
-          {undo && (
+          {undo && undo.owner === session?.user.id && (toast === "Saved privately." || toast === "Journal entry saved.") && (
+            <>
+            <button className="text-button" onClick={() => talkAbout(undo.title)}>Talk about it</button>
             <button
               className="text-button"
               onClick={() =>
@@ -1432,6 +1522,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             >
               Undo log
             </button>
+            </>
           )}
           <button
             aria-label="Dismiss notification"
@@ -1442,5 +1533,6 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         </div>
       )}
     </div>
+    </ArtworkEnabled>
   );
 }

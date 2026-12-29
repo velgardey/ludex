@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"ludex/backend/internal/ratings"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -16,32 +18,34 @@ func (a *App) loadLibrary(ctx context.Context, userID string) ([]LibraryItem, er
 	if a.db == nil {
 		return nil, problem(503, "database-unavailable")
 	}
-	rows, err := a.db.Query(ctx, `SELECT title_id,version,state,rating,liked,note,owned,archived,played_on,emulator,updated_at FROM library_entries WHERE user_id=$1 ORDER BY updated_at DESC,title_id`, userID)
+	rows, err := a.db.Query(ctx, `
+		SELECT e.title_id, e.version, e.state, e.rating, e.liked, e.note, e.owned, e.archived,
+		       COALESCE(e.played_on_label,to_char(e.played_on,'YYYY-MM-DD')), e.emulator, e.updated_at, t.title, t.media,
+		       ARRAY(SELECT provider_game_id || ':' || achievement_id || ':' || mode
+		             FROM game_achievements
+		             WHERE user_id=e.user_id AND title_id=e.title_id
+		             ORDER BY provider_game_id, achievement_id, mode)
+		FROM library_entries e JOIN titles t ON t.id=e.title_id
+		WHERE e.user_id=$1 ORDER BY e.updated_at DESC, e.title_id`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("read library: %w", err)
 	}
 	items := make([]LibraryItem, 0)
 	for rows.Next() {
 		var item LibraryItem
-		var rating *int16
-		var playedOn *time.Time
+		var playedOn *string
 		var emulator *string
-		if err := rows.Scan(&item.TitleID, &item.Version, &item.State, &rating, &item.Liked, &item.Note, &item.Owned, &item.Archived, &playedOn, &emulator, &item.UpdatedAt); err != nil {
+		if err := rows.Scan(&item.TitleID, &item.Version, &item.State, &item.Rating, &item.Liked, &item.Note, &item.Owned, &item.Archived, &playedOn, &emulator, &item.UpdatedAt, &item.Title, &item.Media, &item.AchievementIDs); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan library entry: %w", err)
 		}
 		if emulator != nil {
 			item.Emulator = *emulator
 		}
-		if rating != nil {
-			value := int(*rating)
-			item.Rating = &value
-		}
 		if playedOn != nil {
-			item.PlayedOn = playedOn.Format("2006-01-02")
+			item.PlayedOn = *playedOn
 		}
 		item.Runs = make([]Run, 0)
-		item.AchievementIDs = make([]string, 0)
 		items = append(items, item)
 	}
 	err = rows.Err()
@@ -49,112 +53,59 @@ func (a *App) loadLibrary(ctx context.Context, userID string) ([]LibraryItem, er
 	if err != nil {
 		return nil, fmt.Errorf("iterate library: %w", err)
 	}
-	for i := range items {
-		runs, err := a.readRuns(ctx, userID, items[i].TitleID)
-		if err != nil {
+	if len(items) > 0 {
+		if err := a.loadLibraryRuns(ctx, userID, items); err != nil {
 			return nil, err
 		}
-		items[i].Runs = runs
-		achievements, err := a.readAchievements(ctx, userID, items[i].TitleID)
-		if err != nil {
-			return nil, err
-		}
-		items[i].AchievementIDs = achievements
 	}
 	return items, nil
 }
 
-func (a *App) readRuns(ctx context.Context, userID, titleID string) ([]Run, error) {
-	rows, err := a.db.Query(ctx, `SELECT run_id,movie_viewed,story_completed,minutes,session_active,played_on,emulator FROM library_runs WHERE user_id=$1 AND title_id=$2 ORDER BY run_id`, userID, titleID)
+// Load all runs after closing the entry cursor so a single connection suffices.
+func (a *App) loadLibraryRuns(ctx context.Context, userID string, items []LibraryItem) error {
+	byTitle := make(map[string]*LibraryItem, len(items))
+	for i := range items {
+		byTitle[items[i].TitleID] = &items[i]
+	}
+	rows, err := a.db.Query(ctx, `
+		SELECT r.title_id, r.run_id, r.movie_viewed, r.story_completed, r.minutes,
+		       r.session_active, COALESCE(r.played_on_label,to_char(r.played_on,'YYYY-MM-DD')), r.emulator,
+		       ARRAY(SELECT episode_id FROM run_episode_progress
+		             WHERE user_id=r.user_id AND title_id=r.title_id AND run_id=r.run_id
+		               AND status='watched' ORDER BY episode_id),
+		       ARRAY(SELECT episode_id FROM run_episode_progress
+		             WHERE user_id=r.user_id AND title_id=r.title_id AND run_id=r.run_id
+		               AND status='skipped' ORDER BY episode_id),
+		       ARRAY(SELECT milestone_id FROM run_milestones
+		             WHERE user_id=r.user_id AND title_id=r.title_id AND run_id=r.run_id
+		             ORDER BY milestone_id)
+		FROM library_runs r WHERE r.user_id=$1 ORDER BY r.title_id, r.run_id`, userID)
 	if err != nil {
-		return nil, fmt.Errorf("read runs: %w", err)
+		return fmt.Errorf("read runs: %w", err)
 	}
 	defer rows.Close()
-	result := make([]Run, 0)
 	for rows.Next() {
+		var titleID string
 		var run Run
-		var playedOn *time.Time
+		var playedOn *string
 		var emulator *string
-		if err := rows.Scan(&run.ID, &run.MovieViewed, &run.StoryCompleted, &run.Minutes, &run.SessionActive, &playedOn, &emulator); err != nil {
-			return nil, fmt.Errorf("scan run: %w", err)
+		if err := rows.Scan(&titleID, &run.ID, &run.MovieViewed, &run.StoryCompleted, &run.Minutes, &run.SessionActive, &playedOn, &emulator, &run.WatchedEpisodeIDs, &run.SkippedEpisodeIDs, &run.MilestoneIDs); err != nil {
+			return fmt.Errorf("scan run: %w", err)
 		}
 		if emulator != nil {
 			run.Emulator = *emulator
 		}
 		if playedOn != nil {
-			run.PlayedOn = playedOn.Format("2006-01-02")
+			run.PlayedOn = *playedOn
 		}
-		run.WatchedEpisodeIDs = make([]string, 0)
-		run.SkippedEpisodeIDs = make([]string, 0)
-		run.MilestoneIDs = make([]string, 0)
-		result = append(result, run)
+		if item := byTitle[titleID]; item != nil {
+			item.Runs = append(item.Runs, run)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate runs: %w", err)
+		return fmt.Errorf("iterate runs: %w", err)
 	}
-	rows.Close()
-	for i := range result {
-		run := &result[i]
-		progress, err := a.db.Query(ctx, `SELECT episode_id,status FROM run_episode_progress WHERE user_id=$1 AND title_id=$2 AND run_id=$3 ORDER BY episode_id`, userID, titleID, run.ID)
-		if err != nil {
-			return nil, fmt.Errorf("read episode progress: %w", err)
-		}
-		for progress.Next() {
-			var episodeID, status string
-			if err := progress.Scan(&episodeID, &status); err != nil {
-				progress.Close()
-				return nil, fmt.Errorf("scan episode progress: %w", err)
-			}
-			if status == "watched" {
-				run.WatchedEpisodeIDs = append(run.WatchedEpisodeIDs, episodeID)
-			} else {
-				run.SkippedEpisodeIDs = append(run.SkippedEpisodeIDs, episodeID)
-			}
-		}
-		progressErr := progress.Err()
-		progress.Close()
-		if progressErr != nil {
-			return nil, fmt.Errorf("iterate episode progress: %w", progressErr)
-		}
-		milestones, err := a.db.Query(ctx, `SELECT milestone_id FROM run_milestones WHERE user_id=$1 AND title_id=$2 AND run_id=$3 ORDER BY milestone_id`, userID, titleID, run.ID)
-		if err != nil {
-			return nil, fmt.Errorf("read milestones: %w", err)
-		}
-		for milestones.Next() {
-			var milestoneID string
-			if err := milestones.Scan(&milestoneID); err != nil {
-				milestones.Close()
-				return nil, fmt.Errorf("scan milestone: %w", err)
-			}
-			run.MilestoneIDs = append(run.MilestoneIDs, milestoneID)
-		}
-		milestoneErr := milestones.Err()
-		milestones.Close()
-		if milestoneErr != nil {
-			return nil, fmt.Errorf("iterate milestones: %w", milestoneErr)
-		}
-	}
-	return result, nil
-}
-
-func (a *App) readAchievements(ctx context.Context, userID, titleID string) ([]string, error) {
-	rows, err := a.db.Query(ctx, `SELECT provider_game_id,achievement_id,mode FROM game_achievements WHERE user_id=$1 AND title_id=$2 ORDER BY provider_game_id,achievement_id,mode`, userID, titleID)
-	if err != nil {
-		return nil, fmt.Errorf("read achievements: %w", err)
-	}
-	defer rows.Close()
-	result := make([]string, 0)
-	for rows.Next() {
-		var providerGameID, achievementID, mode string
-		if err := rows.Scan(&providerGameID, &achievementID, &mode); err != nil {
-			return nil, fmt.Errorf("scan achievement: %w", err)
-		}
-		result = append(result, providerGameID+":"+achievementID+":"+mode)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate achievements: %w", err)
-	}
-	return result, nil
+	return nil
 }
 
 func (a *App) readLibrary(ctx context.Context, userID string) ([]LibraryItem, error) {
@@ -244,7 +195,7 @@ func validateProgressShape(command ProgressCommand) error {
 	if len(command.CommandID) < 1 || len(command.CommandID) > 200 || strings.TrimSpace(command.TitleID) == "" || command.BaseVersion < 0 {
 		return badRequest("invalid-progress-command")
 	}
-	if command.Rating != nil && (*command.Rating < 1 || *command.Rating > 10) {
+	if command.Rating != nil && !ratings.Valid(*command.Rating) {
 		return badRequest("rating-range")
 	}
 	if command.Audience.Kind != "private" && command.Audience.Kind != "public" && command.Audience.Kind != "friends" && command.Audience.Kind != "circle" {
@@ -305,14 +256,12 @@ func validateProgress(command ProgressCommand, title CatalogHit) error {
 			return badRequest("unknown-episode")
 		}
 	}
-	if command.Change.Kind == "game-session" {
+	if command.Change.Kind == "game-session" || command.Change.Kind == "story-completed" {
 		if command.Change.Minutes != nil && (*command.Change.Minutes < 0 || *command.Change.Minutes > 24*60) {
 			return badRequest("minutes-range")
 		}
-		if command.Change.PlayedOn != "" {
-			if _, err := time.Parse("2006-01-02", command.Change.PlayedOn); err != nil {
-				return badRequest("invalid-played-on")
-			}
+		if len([]rune(command.Change.PlayedOn)) > 100 || len([]rune(command.Change.Emulator)) > 100 {
+			return badRequest("invalid-played-on")
 		}
 	}
 	if command.Change.Kind == "achievement" && (command.Change.ProviderGameID == "" || command.Change.AchievementID == "") {
@@ -421,7 +370,7 @@ func applyChangeTx(ctx context.Context, tx pgx.Tx, userID string, command Progre
 		if change.Minutes != nil {
 			minutes = *change.Minutes
 		}
-		if _, err := tx.Exec(ctx, `UPDATE library_runs SET minutes=minutes+$4,played_on=COALESCE($5,played_on),emulator=COALESCE($6,emulator) WHERE user_id=$1 AND title_id=$2 AND run_id=$3`, userID, command.TitleID, change.RunID, minutes, playedOn, emulator); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE library_runs SET minutes=minutes+$4,played_on_label=COALESCE($5,played_on_label),emulator=COALESCE($6,emulator) WHERE user_id=$1 AND title_id=$2 AND run_id=$3`, userID, command.TitleID, change.RunID, minutes, playedOn, emulator); err != nil {
 			return fmt.Errorf("record game session: %w", err)
 		}
 		state = "active"
@@ -434,7 +383,7 @@ func applyChangeTx(ctx context.Context, tx pgx.Tx, userID string, command Progre
 		}
 		state = "active"
 	case "story-completed":
-		if _, err := tx.Exec(ctx, `UPDATE library_runs SET story_completed=true WHERE user_id=$1 AND title_id=$2 AND run_id=$3`, userID, command.TitleID, change.RunID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE library_runs SET story_completed=true, minutes=minutes+COALESCE($4::integer,0) WHERE user_id=$1 AND title_id=$2 AND run_id=$3`, userID, command.TitleID, change.RunID, change.Minutes); err != nil {
 			return fmt.Errorf("record story completion: %w", err)
 		}
 		state = "completed"
@@ -694,7 +643,7 @@ func (a *App) correctProgress(ctx context.Context, p Principal, command Correcti
 	if _, err := tx.Exec(ctx, `DELETE FROM game_achievements WHERE user_id=$1 AND title_id=$2`, p.UserID, titleID); err != nil {
 		return CommandResult{}, fmt.Errorf("clear achievements for replay: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE library_entries SET state='planned',rating=NULL,liked=NULL,note=NULL,owned=NULL,archived=NULL,played_on=NULL,emulator=NULL WHERE user_id=$1 AND title_id=$2`, p.UserID, titleID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE library_entries SET state='planned',rating=NULL,liked=NULL,note=NULL,owned=NULL,archived=NULL,played_on=NULL,played_on_label=NULL,emulator=NULL WHERE user_id=$1 AND title_id=$2`, p.UserID, titleID); err != nil {
 		return CommandResult{}, fmt.Errorf("reset library for replay: %w", err)
 	}
 	events, err := tx.Query(ctx, `
@@ -769,15 +718,14 @@ func (a *App) correctProgress(ctx context.Context, p Principal, command Correcti
 	if _, err := tx.Exec(ctx, `INSERT INTO command_receipts(user_id,command_id,payload_hash,result) VALUES($1,$2,$3,$4::jsonb)`, p.UserID, command.CommandID, payloadHash, jsonText(resultJSON)); err != nil {
 		return CommandResult{}, fmt.Errorf("save correction receipt: %w", err)
 	}
-	var hasActivity bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM activities WHERE id=$1)`, command.EventID).Scan(&hasActivity); err != nil {
-		return CommandResult{}, fmt.Errorf("check corrected activity: %w", err)
+	tag, err := tx.Exec(ctx, `UPDATE activities SET retracted=$2,caption=$3,version=version+1 WHERE id=$1 AND author_id=$4 AND progress_event_id=$1`, command.EventID, command.Retract, caption(eventCommand.Change), p.UserID)
+	if err != nil {
+		return CommandResult{}, fmt.Errorf("update corrected activity: %w", err)
 	}
-	if hasActivity {
-		if _, err := tx.Exec(ctx, `UPDATE activities SET retracted=$2,caption=$3,version=version+1 WHERE id=$1`, command.EventID, command.Retract, caption(eventCommand.Change)); err != nil {
-			return CommandResult{}, fmt.Errorf("update corrected activity: %w", err)
+	if tag.RowsAffected() > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE account_policy SET revision=revision+1 WHERE singleton=true`); err != nil {
+			return CommandResult{}, fmt.Errorf("invalidate corrected activity: %w", err)
 		}
-		_, _ = tx.Exec(ctx, `UPDATE account_policy SET revision=revision+1 WHERE singleton=true`)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return CommandResult{}, fmt.Errorf("commit correction: %w", err)

@@ -44,13 +44,14 @@ export function buildLog(input: LogInput): ProgressCommand {
   if (title.id === "hidden") throw new Error("This title is concealed.");
   let rating: number | undefined;
   if (input.rating?.trim()) {
-    rating = Number(input.rating);
-    if (!Number.isInteger(rating) || rating < 1 || rating > 10)
-      throw new Error("Rating must be a whole number from 1 to 10.");
+    rating = Number(input.rating.replace(",", "."));
+    if (!Number.isInteger(rating * 2) || rating < 0.5 || rating > 10)
+      throw new Error("Rate from 0.5 to 10 in half points.");
   }
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(input.day) ||
-    Number.isNaN(Date.parse(input.day))
+    Number.isNaN(Date.parse(input.day)) ||
+    new Date(input.day).toISOString().slice(0, 10) !== input.day
   )
     throw new Error("Use a valid date as YYYY-MM-DD.");
   if ((input.note?.length ?? 0) > 4000)
@@ -71,7 +72,7 @@ export function buildLog(input: LogInput): ProgressCommand {
     )
       throw new Error("Choose a catalog episode.");
     change = { kind, titleId: title.id, runId, episodeId: input.episodeId! };
-  } else if (kind === "game-session") {
+  } else if (kind === "game-session" || kind === "story-completed") {
     if (title.media !== "game") throw new Error("Choose a game.");
     const minutes = input.minutes?.trim() ? Number(input.minutes) : undefined;
     if (
@@ -84,12 +85,9 @@ export function buildLog(input: LogInput): ProgressCommand {
       titleId: title.id,
       runId,
       ...(minutes === undefined ? {} : { minutes }),
-      ...(input.playedOn ? { playedOn: input.playedOn } : {}),
-      ...(input.emulator ? { emulator: input.emulator } : {}),
+      ...(kind === "game-session" && input.playedOn ? { playedOn: input.playedOn } : {}),
+      ...(kind === "game-session" && input.emulator ? { emulator: input.emulator } : {}),
     };
-  } else if (kind === "story-completed") {
-    if (title.media !== "game") throw new Error("Choose a game.");
-    change = { kind, titleId: title.id, runId };
   } else if (kind === "milestone") {
     if (title.media !== "game" || !input.milestone?.trim())
       throw new Error("Add a milestone label.");

@@ -4,12 +4,17 @@ import { router, useLocalSearchParams } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { Button, Text, Checkbox, Chip } from "react-native-paper";
 import type { CatalogHit } from "@ludex/domain";
+import { TitleChat } from "../features/TitleChat";
 import { timerMinutes } from "../features/log/timer";
 import { useLudex } from "../state";
 import { Art, Heading, styles } from "../ui";
 import { colors } from "../theme";
 export default function Title() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <TitleDetail key={id} id={id} />;
+}
+
+function TitleDetail({ id }: { id: string }) {
   const {
     catalog,
     library,
@@ -64,6 +69,8 @@ export default function Title() {
   if (!title) return <Text style={{ padding: 24 }}>Loading title…</Text>;
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
       contentContainerStyle={[
         styles.content,
         { paddingTop: 16, paddingBottom: 40 },
@@ -88,10 +95,11 @@ export default function Title() {
             Original platform / edition: {title.platform}
           </Text>
         ) : null}
-        <Text style={[styles.metadata, { marginVertical: 12 }]}>
-          {title.artworkAttribution ??
-            "Local catalog preview. Provider catalog credentials remain a deployment prerequisite."}
-        </Text>
+        {title.artworkAttribution ? (
+          <Text style={[styles.metadata, { marginVertical: 12 }]}>
+            {title.artworkAttribution}
+          </Text>
+        ) : null}
         <Button
           mode="contained"
           icon="plus"
@@ -114,6 +122,7 @@ export default function Title() {
         >
           Write a review
         </Button>
+        <TitleChat title={title} />
         <View
           style={{
             flexDirection: "row",

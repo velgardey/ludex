@@ -1,3 +1,5 @@
+// Historical Stage A (Node Functions and Cosmos DB). Incompatible with the Go/PostgreSQL API.
+// See docs/operations/go-beta.md for current production requirements.
 // Deployment scaffold only. Run a reviewed region-specific quote and what-if before creation.
 targetScope = 'resourceGroup'
 param location string = resourceGroup().location

@@ -9,9 +9,10 @@ import {
   type Session,
   type Showcase,
   type User,
+  type ViewerStatus,
 } from "@ludex/client";
 import { refreshVisibleFeed } from "../feed";
-import { readJournalPanels } from "../refresh";
+import { readJournalPanels, readViewerStatuses } from "../refresh";
 export function useLudex() {
   const [session, setSession] = useState<Session | null>(null),
     [ready, setReady] = useState(false),
@@ -27,17 +28,7 @@ export function useLudex() {
     [feedFilter, updateFeedFilter] = useState<"following" | "friends">(
       "following",
     ),
-    [social, setSocial] = useState<
-      Record<
-        string,
-        {
-          following: boolean;
-          followers: number;
-          followingCount: number;
-          friendship: unknown;
-        }
-      >
-    >({});
+    [social, setSocial] = useState<Record<string, ViewerStatus>>({});
   const client = useMemo(
     () =>
       new LudexClient({
@@ -54,6 +45,7 @@ export function useLudex() {
     setNewFeed(null);
     setFeed([]);
     feedRef.current = [];
+    setCatalog([]);
     setLibrary([]);
     setPeople([]);
     setSocial({});
@@ -151,21 +143,9 @@ export function useLudex() {
         if (panels.library) setLibrary(panels.library);
         if (panels.people) {
           setPeople(panels.people);
-          const statuses = await Promise.allSettled(
-            panels.people
-              .filter((u) => !u.sample)
-              .map(
-                async (u) => [u.id, await client.socialStatus(u.id)] as const,
-              ),
-          );
+          const statuses = await readViewerStatuses(panels.people, client);
           if (!current()) return;
-          setSocial(
-            Object.fromEntries(
-              statuses.flatMap((s) =>
-                s.status === "fulfilled" ? [s.value] : [],
-              ),
-            ),
-          );
+          setSocial(statuses);
         }
         if (panels.showcase) setShowcase(panels.showcase);
         setError(

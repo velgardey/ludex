@@ -8,7 +8,7 @@ pnpm --filter @ludex/mobile start
 pnpm --filter @ludex/mobile android
 ```
 
-The Android emulator uses `http://10.0.2.2:4000/api`. Set `EXPO_PUBLIC_API_URL` to a reachable LAN or HTTPS API for a physical phone. Local development invitation: `LUDEX-LOCAL-BETA`. Production invitations and system-browser OIDC are separate deployment gates.
+The Android emulator uses `http://10.0.2.2:4000/api`. Set `EXPO_PUBLIC_API_URL` to a reachable LAN or HTTPS API for a physical phone. Local development invitation: `LUDEX-LOCAL-BETA`. The EAS production profile requires an explicit HTTPS `EXPO_PUBLIC_API_URL` and fails config evaluation if it is missing or insecure. Production invitations and system-browser OIDC are separate deployment gates.
 
 ```sh
 pnpm --filter @ludex/mobile typecheck

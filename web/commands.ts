@@ -19,9 +19,12 @@ export function makeLog(
     audience: "private" | "public" | "friends";
     episodeId?: string;
     complete?: boolean;
+    day?: string;
   },
 ): ProgressCommand {
-  const runId = item?.runs[0]?.id ?? crypto.randomUUID();
+  const runId = title.media === "movie" && item?.runs.some(run => run.movieViewed)
+    ? crypto.randomUUID()
+    : item?.runs[0]?.id ?? crypto.randomUUID();
   const change =
     title.media === "movie"
       ? { kind: "movie-viewed" as const, titleId: title.id, runId }
@@ -40,7 +43,7 @@ export function makeLog(
               "",
           }
         : input.complete
-          ? { kind: "story-completed" as const, titleId: title.id, runId }
+          ? { kind: "story-completed" as const, titleId: title.id, runId, minutes: input.minutes }
           : {
               kind: "game-session" as const,
               titleId: title.id,
@@ -54,7 +57,9 @@ export function makeLog(
     titleId: title.id,
     baseVersion: item?.version ?? 0,
     change,
-    occurredAt: { precision: "instant", iso: new Date().toISOString() },
+    occurredAt: input.day
+      ? { precision: "day", day: input.day }
+      : { precision: "instant", iso: new Date().toISOString() },
     note: input.note || undefined,
     rating: input.rating,
     audience: { kind: input.audience },

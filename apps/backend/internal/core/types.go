@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"time"
 
+	"ludex/backend/internal/catalog"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // CatalogHit is the stable portion of a catalog result consumed by the core.
-// Catalog adapters may keep provider-specific fields in Extra.
 type CatalogHit struct {
+	catalog.Details
 	ID                 string            `json:"id"`
 	Media              string            `json:"media"`
 	Title              string            `json:"title"`
@@ -20,6 +22,10 @@ type CatalogHit struct {
 	Artwork            string            `json:"artwork,omitempty"`
 	Backdrop           string            `json:"backdrop,omitempty"`
 	Synopsis           string            `json:"synopsis,omitempty"`
+	Rating             float64           `json:"rating,omitempty"`
+	Popularity         float64           `json:"popularity,omitempty"`
+	OriginalLanguage   string            `json:"originalLanguage,omitempty"`
+	Platforms          []string          `json:"platforms,omitempty"`
 	Genres             []string          `json:"genres,omitempty"`
 	Platform           string            `json:"platform,omitempty"`
 	Ended              bool              `json:"ended,omitempty"`
@@ -38,6 +44,7 @@ type Episode struct {
 }
 
 type Config struct {
+	CursorSigningKey      []byte
 	Env                   string
 	InviteCode            string
 	MaxAccounts           int
@@ -51,6 +58,7 @@ type Config struct {
 	SessionCookieName     string
 	SessionLifetime       time.Duration
 	HTTPClient            *http.Client
+	CatalogBrowse         func(context.Context, catalog.BrowseQuery) ([]catalog.Hit, bool, error)
 	CatalogSearch         func(context.Context, string, string, string) ([]CatalogHit, error)
 	CatalogGet            func(context.Context, string) (CatalogHit, error)
 }
@@ -129,7 +137,7 @@ type ProgressCommand struct {
 	BaseVersion int64          `json:"baseVersion"`
 	Change      ProgressChange `json:"change"`
 	OccurredAt  DateValue      `json:"occurredAt"`
-	Rating      *int           `json:"rating,omitempty"`
+	Rating      *float64       `json:"rating,omitempty"`
 	Liked       *bool          `json:"liked,omitempty"`
 	Note        *string        `json:"note,omitempty"`
 	Audience    Audience       `json:"audience"`
@@ -159,10 +167,13 @@ type Run struct {
 }
 
 type LibraryItem struct {
+	// The companion uses title metadata internally. Keep the public library shape stable.
+	Title          string     `json:"-"`
+	Media          string     `json:"-"`
 	TitleID        string     `json:"titleId"`
 	Version        int64      `json:"version"`
 	State          string     `json:"state"`
-	Rating         *int       `json:"rating,omitempty"`
+	Rating         *float64   `json:"rating,omitempty"`
 	Liked          *bool      `json:"liked,omitempty"`
 	Note           *string    `json:"note,omitempty"`
 	Owned          *bool      `json:"owned,omitempty"`
@@ -208,7 +219,7 @@ type Activity struct {
 	Title         CatalogHit   `json:"title"`
 	Caption       string       `json:"caption"`
 	Note          *string      `json:"note,omitempty"`
-	Rating        *int         `json:"rating,omitempty"`
+	Rating        *float64     `json:"rating,omitempty"`
 	DetailHidden  bool         `json:"detailHidden"`
 	OccurredAt    DateValue    `json:"occurredAt"`
 	PublishedAt   time.Time    `json:"publishedAt"`

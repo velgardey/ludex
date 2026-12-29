@@ -1,8 +1,23 @@
-name: Foundation contracts and builds
+name: Product tests and builds
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: ludex_browser
+          POSTGRES_PASSWORD: ci-local-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ludex_browser"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -17,3 +32,67 @@ jobs:
       - run: pnpm --filter @ludex/mobile lint
       - run: pnpm --filter @ludex/api build:functions
       - run: pnpm --filter @ludex/mobile export
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/backend/go.mod
+          cache-dependency-path: apps/backend/go.sum
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Check exported site against the Go API
+        env:
+          LUDEX_BROWSER_DATABASE_URL: postgresql://postgres:ci-local-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ludex_browser?sslmode=disable
+          LUDEX_LOCAL_INVITE: LUDEX-LOCAL-BETA
+          LUDEX_WEB_ORIGIN: http://localhost:3001
+          LUDEX_CORS_ORIGINS: http://localhost:3001
+          LUDEX_ENV: development
+          PORT: 4000
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DATABASE_URL="$LUDEX_BROWSER_DATABASE_URL" DIRECT_URL="$LUDEX_BROWSER_DATABASE_URL"
+          (cd apps/backend && go build -o "$RUNNER_TEMP/api" ./cmd/ludex)
+          "$RUNNER_TEMP/api" migrate
+          node --input-type=module -e 'import { catalog } from "./apps/api/src/catalog/seed.ts"; console.log(JSON.stringify(catalog))' |
+            (cd apps/backend && go run ./cmd/seed-browser)
+          "$RUNNER_TEMP/api" serve &
+          api=$!
+          python3 -m http.server 3001 --bind 127.0.0.1 --directory out >/dev/null 2>&1 &
+          web=$!
+          trap 'kill "$api" "$web" || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:4000/api/health
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/ -o /dev/null
+          mkdir -p .local
+          LUDEX_SMOKE_INVITE="$LUDEX_LOCAL_INVITE" node scripts/go-product-smoke.mts
+          PLAYWRIGHT_BASE_URL="$LUDEX_WEB_ORIGIN" LUDEX_GO_SMOKE_SESSION=.local/go-smoke-session.json pnpm exec playwright test
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/backend
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: ludex_test
+          POSTGRES_PASSWORD: ci-local-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ludex_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/backend/go.mod
+          cache-dependency-path: apps/backend/go.sum
+      - run: go vet ./...
+      - name: Run race and PostgreSQL integration tests
+        env:
+          LUDEX_TEST_DATABASE_URL: postgresql://postgres:ci-local-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ludex_test?sslmode=disable
+        run: go test -race -p 1 -count=1 ./...
+      - name: Build static server and worker binary
+        run: CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/ludex" ./cmd/ludex

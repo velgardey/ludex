@@ -1,4 +1,5 @@
 "use client";
+import { createContext, useContext } from "react";
 import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, ArrowUpRight } from "@phosphor-icons/react";
@@ -43,6 +44,8 @@ export function Modal({
     </Dialog.Root>
   );
 }
+export const ArtworkEnabled = createContext(false);
+
 export function Artwork({
   title,
   backdrop = false,
@@ -52,18 +55,21 @@ export function Artwork({
   backdrop?: boolean;
   className?: string;
 }) {
+  const enabled = useContext(ArtworkEnabled);
   if (!title) return <div className={`artwork ${className}`} />;
   return (
     <div
       className={`artwork ${className}`}
       style={{ backgroundColor: "#272334" }}
+      data-media={title.media}
     >
-      {(
+      {enabled && (
         backdrop
           ? (title.backdrop ?? title.artwork ?? "/art/lounge.webp")
           : title.artwork
       ) ? (
         <Image
+          key={title.id}
           fill
           unoptimized
           sizes="(max-width:760px) 90vw, 640px"

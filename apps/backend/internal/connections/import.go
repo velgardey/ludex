@@ -12,25 +12,27 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"ludex/backend/internal/ratings"
 )
 
 type ImportRow struct {
-	ID             string `json:"id"`
-	Title          string `json:"title"`
-	Year           int    `json:"year,omitempty"`
-	Media          string `json:"media"`
-	Date           string `json:"date,omitempty"`
-	Rating         int    `json:"rating,omitempty"`
-	Note           string `json:"note,omitempty"`
-	Emulator       string `json:"emulator,omitempty"`
-	PlayedOn       string `json:"playedOn,omitempty"`
-	State          string `json:"state,omitempty"`
-	EpisodeID      string `json:"episodeId,omitempty"`
-	EpisodeTitle   string `json:"episodeTitle,omitempty"`
-	MatchedTitleID string `json:"matchedTitleId,omitempty"`
-	Status         string `json:"status"`
-	Outcome        string `json:"outcome,omitempty"`
-	BaseVersion    *int64 `json:"baseVersion,omitempty"`
+	ID             string  `json:"id"`
+	Title          string  `json:"title"`
+	Year           int     `json:"year,omitempty"`
+	Media          string  `json:"media"`
+	Date           string  `json:"date,omitempty"`
+	Rating         float64 `json:"rating,omitempty"`
+	Note           string  `json:"note,omitempty"`
+	Emulator       string  `json:"emulator,omitempty"`
+	PlayedOn       string  `json:"playedOn,omitempty"`
+	State          string  `json:"state,omitempty"`
+	EpisodeID      string  `json:"episodeId,omitempty"`
+	EpisodeTitle   string  `json:"episodeTitle,omitempty"`
+	MatchedTitleID string  `json:"matchedTitleId,omitempty"`
+	Status         string  `json:"status"`
+	Outcome        string  `json:"outcome,omitempty"`
+	BaseVersion    *int64  `json:"baseVersion,omitempty"`
 }
 
 func ParseCSV(reader io.Reader, source string) ([]ImportRow, error) {
@@ -109,7 +111,7 @@ func ParseCSV(reader io.Reader, source string) ([]ImportRow, error) {
 				return nil, fmt.Errorf("invalid date")
 			}
 		}
-		rating := 0
+		rating := 0.0
 		if raw := get(row, "rating"); raw != "" {
 			v, e := strconv.ParseFloat(raw, 64)
 			if e != nil {
@@ -118,10 +120,10 @@ func ParseCSV(reader io.Reader, source string) ([]ImportRow, error) {
 			if source == "letterboxd" {
 				v *= 2
 			}
-			if v < 1 || v > 10 || v != float64(int(v)) {
-				return nil, fmt.Errorf("ratings must map to whole 1–10")
+			if !ratings.Valid(v) {
+				return nil, fmt.Errorf("ratings must map to 0.5–10 in half-point steps")
 			}
-			rating = int(v)
+			rating = v
 		}
 		note := get(row, "note", "review")
 		if len(note) > 4000 {
@@ -131,7 +133,7 @@ func ParseCSV(reader io.Reader, source string) ([]ImportRow, error) {
 		episodeTitle := get(row, "episode", "episode title")
 		emulator := get(row, "emulator")
 		playedOn := get(row, "played_on", "played on")
-		hash := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%s|%s|%d|%s|%s|%s|%s|%s|%s", title, year, media, date, rating, note, state, episodeID, episodeTitle, playedOn, emulator)))
+		hash := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%s|%s|%g|%s|%s|%s|%s|%s|%s", title, year, media, date, rating, note, state, episodeID, episodeTitle, playedOn, emulator)))
 		id := hex.EncodeToString(hash[:])
 		if seen[id] {
 			continue

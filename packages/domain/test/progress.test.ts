@@ -23,19 +23,24 @@ test("TV gaps and skipped episodes do not reveal required spoilers", () => {
     "e2",
   );
 });
-test("ratings optional and integer ten point only", () => {
+test("ratings optional and in half points up to ten", () => {
   assert.equal(normalizeRating(undefined), undefined);
   assert.equal(normalizeRating(9), 9);
-  assert.throws(() => normalizeRating(4.5));
+  assert.equal(normalizeRating(4.5), 4.5);
+  assert.equal(normalizeRating(0.5), 0.5);
+  assert.throws(() => normalizeRating(0));
+  assert.throws(() => normalizeRating(4.25));
   assert.throws(() => normalizeRating(11));
 });
 test("game story completion does not manufacture achievements; rewatches retain runs", () => {
   const game = reduceProgress(emptyLibrary("game"), {
     kind: "story-completed",
+    minutes: 35,
     titleId: "game",
     runId: "r1",
   });
   assert.equal(game.runs[0].storyCompleted, true);
+  assert.equal(game.runs[0].minutes, 35);
   assert.deepEqual(game.achievementIds, []);
   let movie = reduceProgress(emptyLibrary("movie"), {
     kind: "movie-viewed",

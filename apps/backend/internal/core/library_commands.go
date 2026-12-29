@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"ludex/backend/internal/ratings"
 )
 
 type LibraryEditCommand struct {
@@ -33,7 +34,7 @@ func (a *App) ApplyLibrary(ctx context.Context, userID string, raw json.RawMessa
 type libraryPatchValues struct {
 	State       *string
 	RatingSet   bool
-	Rating      *int
+	Rating      *float64
 	Liked       *bool
 	Note        *string
 	Owned       *bool
@@ -149,8 +150,8 @@ func parseLibraryPatch(raw map[string]json.RawMessage) (libraryPatchValues, erro
 	if value, ok := raw["rating"]; ok {
 		result.RatingSet = true
 		if string(value) != "null" {
-			var v int
-			if err := json.Unmarshal(value, &v); err != nil || v < 1 || v > 10 {
+			var v float64
+			if err := json.Unmarshal(value, &v); err != nil || !ratings.Valid(v) {
 				return result, badRequest("rating-range")
 			}
 			result.Rating = &v
@@ -163,7 +164,7 @@ func parseLibraryPatch(raw map[string]json.RawMessage) (libraryPatchValues, erro
 			if err := json.Unmarshal(value, &v); err != nil {
 				return result, badRequest("invalid-played-on")
 			}
-			if _, err := time.Parse("2006-01-02", v); err != nil {
+			if len([]rune(v)) > 100 {
 				return result, badRequest("invalid-played-on")
 			}
 			result.PlayedOn = &v
@@ -185,12 +186,12 @@ func parseLibraryPatch(raw map[string]json.RawMessage) (libraryPatchValues, erro
 
 func applyLibraryPatchTx(ctx context.Context, tx pgx.Tx, userID, titleID string, patch libraryPatchValues, version int64) error {
 	var state string
-	var rating *int16
+	var rating *float64
 	var liked *bool
 	var note, emulator *string
 	var owned, archived *bool
-	var playedOn *time.Time
-	err := tx.QueryRow(ctx, `SELECT state,rating,liked,note,owned,archived,played_on,emulator FROM library_entries WHERE user_id=$1 AND title_id=$2 FOR UPDATE`, userID, titleID).Scan(&state, &rating, &liked, &note, &owned, &archived, &playedOn, &emulator)
+	var playedOn *string
+	err := tx.QueryRow(ctx, `SELECT state,rating,liked,note,owned,archived,played_on_label,emulator FROM library_entries WHERE user_id=$1 AND title_id=$2 FOR UPDATE`, userID, titleID).Scan(&state, &rating, &liked, &note, &owned, &archived, &playedOn, &emulator)
 	if err != nil {
 		return fmt.Errorf("read library edit state: %w", err)
 	}
@@ -198,11 +199,7 @@ func applyLibraryPatchTx(ctx context.Context, tx pgx.Tx, userID, titleID string,
 		state = *patch.State
 	}
 	if patch.RatingSet {
-		rating = nil
-		if patch.Rating != nil {
-			v := int16(*patch.Rating)
-			rating = &v
-		}
+		rating = patch.Rating
 	}
 	if patch.Liked != nil {
 		liked = patch.Liked
@@ -217,19 +214,12 @@ func applyLibraryPatchTx(ctx context.Context, tx pgx.Tx, userID, titleID string,
 		archived = patch.Archived
 	}
 	if patch.PlayedOnSet {
-		playedOn = nil
-		if patch.PlayedOn != nil {
-			v, err := time.Parse("2006-01-02", *patch.PlayedOn)
-			if err != nil {
-				return badRequest("invalid-played-on")
-			}
-			playedOn = &v
-		}
+		playedOn = patch.PlayedOn
 	}
 	if patch.Emulator != nil {
 		emulator = patch.Emulator
 	}
-	_, err = tx.Exec(ctx, `UPDATE library_entries SET state=$3,rating=$4,liked=$5,note=$6,owned=$7,archived=$8,played_on=$9,emulator=$10,version=$11,updated_at=now() WHERE user_id=$1 AND title_id=$2`, userID, titleID, state, rating, liked, note, owned, archived, playedOn, emulator, version)
+	_, err = tx.Exec(ctx, `UPDATE library_entries SET state=$3,rating=$4,liked=$5,note=$6,owned=$7,archived=$8,played_on_label=$9,played_on=CASE WHEN $12 THEN NULL ELSE played_on END,emulator=$10,version=$11,updated_at=now() WHERE user_id=$1 AND title_id=$2`, userID, titleID, state, rating, liked, note, owned, archived, playedOn, emulator, version, patch.PlayedOnSet)
 	if err != nil {
 		return fmt.Errorf("apply library edit: %w", err)
 	}

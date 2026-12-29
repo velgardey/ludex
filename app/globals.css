@@ -318,12 +318,6 @@ button {
   font-size: 10px;
   margin-bottom: 25px;
 }
-.preview-dot {
-  width: 5px;
-  height: 5px;
-  background: var(--copper);
-  border-radius: 50%;
-}
 .preview-label > span:nth-child(2) {
   color: #93869e;
   margin-left: 2px;

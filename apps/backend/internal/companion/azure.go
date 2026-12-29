@@ -72,14 +72,17 @@ type responsesRequest struct {
 	Reasoning       struct {
 		Effort string `json:"effort"`
 	} `json:"reasoning"`
-	Text struct {
-		Format struct {
-			Type   string         `json:"type"`
-			Name   string         `json:"name"`
-			Strict bool           `json:"strict"`
-			Schema map[string]any `json:"schema"`
-		} `json:"format"`
-	} `json:"text"`
+	Store bool          `json:"store"`
+	Text  *responseText `json:"text,omitempty"`
+}
+
+type responseText struct {
+	Format struct {
+		Type   string         `json:"type"`
+		Name   string         `json:"name"`
+		Strict bool           `json:"strict"`
+		Schema map[string]any `json:"schema"`
+	} `json:"format"`
 }
 
 type embeddingsRequest struct {
@@ -101,36 +104,62 @@ func (s *Service) callResponses(ctx context.Context, userID, requestID, systemPr
 	if err != nil {
 		return wireReply{}, err
 	}
-	reservationID, err := s.budget.reserve(ctx, userID, requestID, "responses", s.cfg.Limits.MaxContextTokens, s.cfg.Limits.MaxOutputTokens, s.cfg.Limits.ResponsesInputMicrosPerMillion, s.cfg.Limits.ResponsesOutputMicrosPerMillion)
+	output := &responseText{}
+	output.Format.Type = "json_schema"
+	output.Format.Name = "ludex_companion_reply"
+	output.Format.Strict = true
+	output.Format.Schema = replySchema()
+	text, err := s.sendResponses(ctx, userID, requestID, input, output)
 	if err != nil {
 		return wireReply{}, err
+	}
+	var reply wireReply
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&reply); err != nil {
+		return wireReply{}, fmt.Errorf("decode assistant response JSON: %w", err)
+	}
+	if decoder.Decode(new(any)) == nil {
+		return wireReply{}, errors.New("assistant response contained trailing JSON data")
+	}
+	if len(reply.Actions) > 8 || len(reply.Citations) > 12 {
+		return wireReply{}, errors.New("assistant response exceeded structured output limits")
+	}
+	if strings.TrimSpace(reply.Text) == "" || len(reply.Text) > 12000 {
+		return wireReply{}, errors.New("assistant response text was empty or too long")
+	}
+	return reply, nil
+}
+
+func (s *Service) sendResponses(ctx context.Context, userID, requestID string, input []azureInputMessage, format *responseText) (string, error) {
+	reservationID, err := s.budget.reserve(ctx, userID, requestID, "responses", s.cfg.Limits.MaxContextTokens, s.cfg.Limits.MaxOutputTokens, s.cfg.Limits.ResponsesInputMicrosPerMillion, s.cfg.Limits.ResponsesOutputMicrosPerMillion)
+	if err != nil {
+		return "", err
 	}
 	body := responsesRequest{
 		Model:           s.cfg.AzureDeployment,
 		Input:           input,
 		MaxOutputTokens: s.cfg.Limits.MaxOutputTokens,
+		Store:           false,
+		Text:            format,
 	}
 	body.Reasoning.Effort = "low"
-	body.Text.Format.Type = "json_schema"
-	body.Text.Format.Name = "ludex_companion_reply"
-	body.Text.Format.Strict = true
-	body.Text.Format.Schema = replySchema()
 	encoded, err := json.Marshal(body)
 	if err != nil {
-		return wireReply{}, err
+		return "", err
 	}
 	var response azureResponseEnvelope
 	if err := s.azureJSON(ctx, "/responses", encoded, &response); err != nil {
 		// A timeout or transport failure may still have been billed. Keep the full
 		// reservation until the daily window rolls over.
-		return wireReply{}, err
+		return "", err
 	}
 	inputTokens, outputTokens, err := response.Usage.values()
 	if err != nil {
-		return wireReply{}, err
+		return "", err
 	}
 	if err := s.budget.finalize(ctx, reservationID, inputTokens, outputTokens, s.cfg.Limits.ResponsesInputMicrosPerMillion, s.cfg.Limits.ResponsesOutputMicrosPerMillion); err != nil {
-		return wireReply{}, err
+		return "", err
 	}
 	text := strings.TrimSpace(response.OutputText)
 	if text == "" {
@@ -152,24 +181,9 @@ func (s *Service) callResponses(ctx context.Context, userID, requestID, systemPr
 		}
 	}
 	if text == "" {
-		return wireReply{}, errors.New("Azure response contained no assistant text")
+		return "", errors.New("Azure response contained no assistant text")
 	}
-	var reply wireReply
-	decoder := json.NewDecoder(strings.NewReader(text))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&reply); err != nil {
-		return wireReply{}, fmt.Errorf("decode assistant response JSON: %w", err)
-	}
-	if decoder.Decode(new(any)) == nil {
-		return wireReply{}, errors.New("assistant response contained trailing JSON data")
-	}
-	if len(reply.Actions) > 8 || len(reply.Citations) > 12 {
-		return wireReply{}, errors.New("assistant response exceeded structured output limits")
-	}
-	if strings.TrimSpace(reply.Text) == "" || len(reply.Text) > 12000 {
-		return wireReply{}, errors.New("assistant response text was empty or too long")
-	}
-	return reply, nil
+	return text, nil
 }
 
 func (s *Service) callEmbeddings(ctx context.Context, userID, requestID string, inputs []string) ([][]float64, error) {

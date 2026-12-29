@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
+
 	"strings"
 	"testing"
 	"time"
+
+	"ludex/backend/db"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -327,7 +329,7 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	bobID := userID(t, app, bob.Token)
 	seedTitle(t, pool, "show-1", "show")
 	progress := map[string]any{
-		"commandId": "progress-1", "titleId": "show-1", "baseVersion": 0,
+		"commandId": "progress-1", "titleId": "show-1", "baseVersion": 0, "rating": 0.5,
 		"change":     map[string]any{"kind": "episode-watched", "titleId": "show-1", "episodeId": "s1e1", "runId": "run-1"},
 		"occurredAt": map[string]any{"precision": "day", "day": "2026-10-07"},
 		"audience":   map[string]any{"kind": "public"},
@@ -336,6 +338,10 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	first := callJSON(t, app, http.MethodPost, "/api/progress", progress, alice.Token)
 	if first.Code != http.StatusOK {
 		t.Fatalf("first progress status = %d; body=%s", first.Code, first.Body.String())
+	}
+	logged := libraryValue(t, callJSON(t, app, http.MethodGet, "/api/library", nil, alice.Token))
+	if len(logged) != 1 || logged[0]["rating"] != 0.5 {
+		t.Fatalf("logged rating: %#v", logged)
 	}
 	firstBody := decodeMap(t, first)
 	if firstBody["status"] != "accepted" || firstBody["version"] != float64(1) {
@@ -366,8 +372,27 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 		t.Fatalf("public progress was not visible to another account: %#v", items)
 	}
 	activity := items[0].(map[string]any)
-	if activity["detailHidden"] != true || activity["note"] != nil {
+	if activity["detailHidden"] != true || activity["note"] != nil || activity["rating"] != nil {
 		t.Fatalf("unearned episode spoiler leaked: %#v", activity)
+	}
+
+	// Command IDs are local to an account. A private entry can have the
+	// same ID as another account's public activity.
+	private := cloneMap(progress)
+	private["audience"] = map[string]any{"kind": "private"}
+	other := callJSON(t, app, http.MethodPost, "/api/progress", private, bob.Token)
+	if got := decodeMap(t, other); got["status"] != "accepted" {
+		t.Fatal(got)
+	}
+	undo := callJSON(t, app, http.MethodPost, "/api/progress/correct", map[string]any{
+		"commandId": "undo-private", "eventId": decodeMap(t, other)["eventId"], "baseVersion": 1, "retract": true,
+	}, bob.Token)
+	if got := decodeMap(t, undo); got["status"] != "accepted" {
+		t.Fatal(got)
+	}
+	afterUndo := callJSON(t, app, http.MethodGet, "/api/feed?filter=following", nil, bob.Token)
+	if len(decodeMap(t, afterUndo)["items"].([]any)) != 1 {
+		t.Fatal("private correction removed another user's post")
 	}
 
 	stale := cloneMap(progress)
@@ -399,7 +424,7 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	}
 	edit := callJSON(t, app, http.MethodPost, "/api/library/edit", map[string]any{
 		"commandId": "edit-1", "titleId": "show-1", "baseVersion": 2,
-		"patch": map[string]any{"rating": 9, "liked": true, "note": "A favorite"},
+		"patch": map[string]any{"rating": 8.5, "liked": true, "note": "A favorite"},
 	}, alice.Token)
 	if edit.Code != http.StatusOK {
 		t.Fatalf("library edit status = %d; body=%s", edit.Code, edit.Body.String())
@@ -409,7 +434,7 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	}
 	library = callJSON(t, app, http.MethodGet, "/api/library", nil, alice.Token)
 	libraryItems = libraryValue(t, library)
-	if len(libraryItems) != 1 || libraryItems[0]["rating"] != float64(9) || libraryItems[0]["liked"] != true || libraryItems[0]["note"] != "A favorite" {
+	if len(libraryItems) != 1 || libraryItems[0]["rating"] != 8.5 || libraryItems[0]["liked"] != true || libraryItems[0]["note"] != "A favorite" {
 		t.Fatalf("library edit did not persist fields: %#v", libraryItems)
 	}
 	showcase := callJSON(t, app, http.MethodPost, "/api/showcase", map[string]any{
@@ -446,10 +471,14 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 		t.Fatalf("collection did not persist: %#v", got)
 	}
 	draft := callJSON(t, app, http.MethodPost, "/api/social/review/draft", map[string]any{
-		"id": "draft-1", "titleId": "show-1", "text": "A thoughtful show", "version": 0, "rating": 9,
+		"id": "draft-1", "titleId": "show-1", "text": "A thoughtful show", "version": 0, "rating": 9.5,
 	}, alice.Token)
 	if draft.Code != http.StatusOK || decodeMap(t, draft)["version"] != float64(1) {
 		t.Fatalf("review draft save failed: %d %s", draft.Code, draft.Body.String())
+	}
+	drafts := libraryValue(t, callJSON(t, app, http.MethodGet, "/api/social/review/drafts", nil, alice.Token))
+	if len(drafts) != 1 || drafts[0]["rating"] != 9.5 {
+		t.Fatalf("draft ratings: %#v", drafts)
 	}
 	published := callJSON(t, app, http.MethodPost, "/api/social/review/publish", map[string]any{
 		"commandId": "review-1", "draftId": "draft-1", "baseVersion": 1,
@@ -460,7 +489,7 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	}
 	reviewID := decodeMap(t, published)["activityId"].(string)
 	review := callJSON(t, app, http.MethodGet, "/api/activity?id="+reviewID, nil, bob.Token)
-	if got := decodeMap(t, review); got["note"] != "A thoughtful show" || got["rating"] != float64(9) {
+	if got := decodeMap(t, review); got["note"] != "A thoughtful show" || got["rating"] != 9.5 {
 		t.Fatalf("published review did not preserve draft: %#v", got)
 	}
 	reply := callJSON(t, app, http.MethodPost, "/api/social/reply", map[string]any{
@@ -622,22 +651,6 @@ func testDatabaseWithMaxConnections(t *testing.T, maxConnections int32) *pgxpool
 		admin.Close()
 		t.Fatalf("connect integration database: %v", err)
 	}
-	for _, name := range []string{"001_core.sql", "002_companion.sql", "003_connections.sql", "004_core_native.sql"} {
-		path := filepath.Join("..", "..", "db", "migrations", name)
-		migration, err := os.ReadFile(path)
-		if err != nil {
-			pool.Close()
-			_, _ = admin.Exec(t.Context(), `DROP SCHEMA "`+schema+`" CASCADE`)
-			admin.Close()
-			t.Fatalf("read migration %s: %v", path, err)
-		}
-		if _, err := pool.Exec(t.Context(), string(migration)); err != nil {
-			pool.Close()
-			_, _ = admin.Exec(t.Context(), `DROP SCHEMA "`+schema+`" CASCADE`)
-			admin.Close()
-			t.Fatalf("apply migration %s: %v", name, err)
-		}
-	}
 	t.Cleanup(func() {
 		pool.Close()
 		if _, err := admin.Exec(context.Background(), `DROP SCHEMA "`+schema+`" CASCADE`); err != nil {
@@ -645,6 +658,9 @@ func testDatabaseWithMaxConnections(t *testing.T, maxConnections int32) *pgxpool
 		}
 		admin.Close()
 	})
+	if err := db.Migrate(t.Context(), pool); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
 	return pool
 }
 
@@ -653,5 +669,90 @@ func seedTitle(t *testing.T, pool *pgxpool.Pool, id, media string) {
 	_, err := pool.Exec(t.Context(), `INSERT INTO titles (id, media, title, provider_ids, episodes) VALUES ($1, $2, $3, '{}'::jsonb, '[{"id":"s1e1","order":1},{"id":"s1e2","order":2}]'::jsonb) ON CONFLICT (id) DO NOTHING`, id, media, "Example")
 	if err != nil {
 		t.Fatalf("seed title: %v", err)
+	}
+}
+
+func TestHealthRequiresAppliedMigrations(t *testing.T) {
+	pool := testDatabase(t)
+	app := New(pool, Config{})
+	check := func(want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest("GET", "/api/health", nil))
+		if w.Code != want {
+			t.Fatalf("health status %d, want %d", w.Code, want)
+		}
+	}
+	check(http.StatusOK)
+	if _, err := pool.Exec(t.Context(), "DELETE FROM ludex_schema_migrations WHERE name=(SELECT min(name) FROM ludex_schema_migrations)"); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusServiceUnavailable)
+}
+
+func TestAuthConfigReportsBrowserSignInAvailability(t *testing.T) {
+	for _, tc := range []struct {
+		cfg     Config
+		enabled bool
+	}{
+		{Config{GoogleAndroidClientID: "android"}, false},
+		{Config{GoogleWebClientID: "web", RedirectURI: "https://api.example.org/api/auth/google/callback"}, false},
+		{Config{GoogleWebClientID: "web", GoogleWebClientSecret: "fixture", RedirectURI: "https://api.example.org/api/auth/google/callback"}, true},
+	} {
+		w := httptest.NewRecorder()
+		New(nil, tc.cfg).ServeHTTP(w, httptest.NewRequest("GET", "/api/auth/config", nil))
+		var result struct {
+			GoogleEnabled *bool `json:"googleEnabled"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.GoogleEnabled == nil || *result.GoogleEnabled != tc.enabled {
+			t.Fatalf("expected googleEnabled=%v, got %s", tc.enabled, w.Body)
+		}
+	}
+}
+
+func TestFeedCursorAcrossReplicas(t *testing.T) {
+	cfg := Config{CursorSigningKey: bytes.Repeat([]byte{1}, 32)}
+	input := feedCursor{Viewer: "reader", Revision: 1, After: "item"}
+	cursor, err := New(nil, cfg).encodeCursor(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := New(nil, cfg).decodeCursor(cursor)
+	if err != nil || got != input {
+		t.Fatalf("cursor on another replica: %v %v", got, err)
+	}
+	if _, err := New(nil, Config{}).decodeCursor(cursor); err == nil {
+		t.Fatal("unrelated instance accepted cursor")
+	}
+}
+
+func TestGameDeviceAndCompletionRoundTrip(t *testing.T) {
+	pool := testDatabase(t)
+	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	user := signup(t, app, "play@example.test", "Player")
+	seedTitle(t, pool, "game-1", "game")
+	for index, kind := range []string{"game-session", "story-completed"} {
+		change := map[string]any{"kind": kind, "titleId": "game-1", "runId": "run-1", "minutes": 35}
+		if index == 0 {
+			change["playedOn"] = "Steam Deck"
+			change["emulator"] = "Dolphin"
+		}
+		resp := callJSON(t, app, http.MethodPost, "/api/progress", map[string]any{
+			"commandId": kind, "titleId": "game-1", "baseVersion": index, "change": change,
+			"occurredAt": map[string]any{"precision": "day", "day": "2025-10-07"},
+			"audience":   map[string]any{"kind": "private"}, "spoiler": map[string]any{"kind": "none"},
+		}, user.Token)
+		if got := decodeMap(t, resp); got["status"] != "accepted" {
+			t.Fatal(got)
+		}
+	}
+	resp := callJSON(t, app, http.MethodGet, "/api/library", nil, user.Token)
+	var items []LibraryItem
+	if err := json.Unmarshal(resp.Body.Bytes(), &items); err != nil || len(items) != 1 || len(items[0].Runs) != 1 {
+		t.Fatal(resp.Body.String())
+	}
+	run := items[0].Runs[0]
+	if run.Minutes != 70 || run.PlayedOn != "Steam Deck" || run.Emulator != "Dolphin" || !run.StoryCompleted {
+		t.Fatalf("unexpected run %#v", run)
 	}
 }

@@ -17,13 +17,19 @@ import { useLudex } from "../../state";
 export function SessionSpread({ activity }: { activity: Activity }) {
   const { client, session, preview, setNotice, refresh } = useLudex();
   const a = activity;
+  const date = new Date(a.publishedAt).toLocaleDateString("en", {
+    month: "short",
+    day: "numeric",
+  });
+  const rating = a.rating != null ? `, rated ${a.rating} out of 10` : "";
+  const hidden = a.titleId === "hidden";
 
   return (
     <View style={cardStyles.card}>
       <MotionPressable
         style={[styles.row, cardStyles.author]}
         accessibilityRole="button"
-        accessibilityLabel={"Open " + a.author.displayName + "'s profile"}
+        accessibilityLabel={`Open ${a.author.displayName}'s profile, ${date}${rating}`}
         onPress={() =>
           router.push({ pathname: "/profile", params: { id: a.authorId } })
         }
@@ -38,14 +44,9 @@ export function SessionSpread({ activity }: { activity: Activity }) {
           <Text variant="titleMedium" style={cardStyles.authorName}>
             {a.author.displayName}
           </Text>
-          <Text style={styles.metadata}>
-            {new Date(a.publishedAt).toLocaleDateString("en", {
-              month: "short",
-              day: "numeric",
-            })}
-          </Text>
+          <Text style={styles.metadata}>{date}</Text>
         </View>
-        {a.rating ? (
+        {a.rating != null ? (
           <View style={cardStyles.rating}>
             <Text style={cardStyles.ratingValue}>
               {a.rating}
@@ -56,19 +57,18 @@ export function SessionSpread({ activity }: { activity: Activity }) {
       </MotionPressable>
 
       <MotionPressable
-        style={cardStyles.posterPress}
         accessibilityRole="button"
-        accessibilityLabel={"Open " + a.title.title}
-        disabled={a.titleId === "hidden"}
+        accessibilityLabel={`${hidden ? "" : "Open "}${a.title.title}, ${a.title.media}, ${a.audience.kind}. ${a.caption}`}
+        disabled={hidden}
         onPress={() =>
           router.push({ pathname: "/title", params: { id: a.titleId } })
         }
       >
         <View style={cardStyles.poster}>
-          <Art title={a.title} wide height={186} borderRadius={5} />
+          <Art title={a.title} wide decorative borderRadius={20} />
           <LinearGradient
-            colors={["rgba(22,13,32,0.03)", "rgba(22,13,32,0.25)", "rgba(22,13,32,0.96)"]}
-            locations={[0, 0.4, 1]}
+            colors={["#160D2008", "#160D2033", "#160D20DF", "#160D20F5"]}
+            locations={[0, 0.3, 0.5, 1]}
             style={StyleSheet.absoluteFill}
           />
           <View style={cardStyles.posterTopline}>
@@ -76,7 +76,6 @@ export function SessionSpread({ activity }: { activity: Activity }) {
             <AudienceBadge audience={a.audience.kind} />
           </View>
           <View style={cardStyles.posterTitleWrap}>
-            <Text style={cardStyles.posterOverline}>RECORDED IN THE JOURNAL</Text>
             <Text style={[display, cardStyles.posterTitle]} numberOfLines={2}>
               {a.title.title}
             </Text>
@@ -87,7 +86,7 @@ export function SessionSpread({ activity }: { activity: Activity }) {
 
       {a.detailHidden ? (
         <Text style={[styles.metadata, cardStyles.hiddenDetail]}>
-          Spoiler detail is concealed until your progress qualifies.
+          Spoilers hidden until you catch up.
         </Text>
       ) : a.note ? (
         <Text variant="bodyLarge" style={cardStyles.note}>
@@ -97,13 +96,14 @@ export function SessionSpread({ activity }: { activity: Activity }) {
 
       <View style={cardStyles.actions}>
         <Button
+          accessibilityLabel={`${a.likedByViewer ? "Unlike" : "Like"} ${a.title.title}, ${a.reactionCount} likes`}
           icon={a.likedByViewer ? "heart" : "heart-outline"}
           compact
-          contentStyle={{ minHeight: 46 }}
+          contentStyle={{ minHeight: 48 }}
           textColor={colors.pearl}
           onPress={async () => {
             if (!session || preview) {
-              setNotice("Sign in to react to real activity");
+              setNotice("Sign in to like a post");
               return;
             }
             try {
@@ -117,9 +117,10 @@ export function SessionSpread({ activity }: { activity: Activity }) {
           {a.reactionCount} likes
         </Button>
         <Button
+          accessibilityLabel={`Open conversation about ${a.title.title}, ${a.replyCount} replies`}
           icon="comment-outline"
           compact
-          contentStyle={{ minHeight: 46 }}
+          contentStyle={{ minHeight: 48 }}
           textColor={colors.pearl}
           onPress={() =>
             router.push({ pathname: "/activity", params: { id: a.id } })
@@ -140,48 +141,49 @@ const cardStyles = StyleSheet.create({
     borderColor: colors.outline,
     backgroundColor: "transparent",
   },
-  author: { minHeight: 42, marginBottom: 9, paddingHorizontal: 0 },
+  author: { minHeight: 48, marginBottom: 10 },
   authorName: { ...type.title },
   rating: {
     minWidth: 48,
-    height: 34,
+    minHeight: 34,
+    paddingHorizontal: 7,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 4,
+    borderRadius: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#F3DFFF99",
     backgroundColor: colors.coral,
   },
   ratingValue: { ...font.bold, color: colors.ink, fontSize: 15 },
   ratingOutOf: { ...font.medium, color: colors.ink, fontSize: 10 },
-  posterPress: { borderRadius: 5, overflow: "hidden" },
-  poster: { height: 186, overflow: "hidden", borderRadius: 5 },
+  poster: {
+    minHeight: 186,
+    overflow: "hidden",
+    borderRadius: 20,
+    padding: 12,
+    justifyContent: "space-between",
+    gap: 32,
+  },
   posterTopline: {
-    position: "absolute",
-    left: 10,
-    right: 10,
-    top: 10,
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
     justifyContent: "space-between",
     alignItems: "center",
   },
-  posterTitleWrap: { position: "absolute", left: 14, right: 14, bottom: 13 },
-  posterOverline: {
-    color: colors.coral,
-    ...font.bold,
-    fontSize: 10,
-    letterSpacing: 1.3,
-    marginBottom: 4,
-  },
+  posterTitleWrap: { paddingHorizontal: 4, paddingBottom: 4 },
   posterTitle: { fontSize: 27, lineHeight: 32 },
   caption: {
     color: colors.lime,
     ...font.semibold,
     fontSize: 14,
     lineHeight: 20,
-    paddingTop: 9,
+    paddingTop: 12,
   },
   hiddenDetail: { paddingTop: 10 },
   note: { ...type.body, paddingTop: 10, fontSize: 15, lineHeight: 23 },
   actions: {
+    flexWrap: "wrap",
     flexDirection: "row",
     justifyContent: "center",
     marginTop: 10,

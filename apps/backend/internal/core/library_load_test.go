@@ -37,3 +37,36 @@ func TestLoadLibraryWithSingleConnectionReadsRunsWithNullableMetadata(t *testing
 		t.Fatalf("run episode progress was not loaded: %#v", items[0].Runs[0])
 	}
 }
+
+func TestLoadLibraryGroupsRunsAndAchievementsByTitle(t *testing.T) {
+	pool := testDatabaseWithMaxConnections(t, 1)
+	const user = "10000000-0000-4000-8000-000000000012"
+	seedTitle(t, pool, "a", "show")
+	seedTitle(t, pool, "b", "game")
+	for _, query := range []string{
+		`INSERT INTO users(id,display_name) VALUES($1,'Reader')`,
+		`INSERT INTO library_entries(user_id,title_id) VALUES($1,'a'),($1,'b')`,
+		`INSERT INTO library_runs(user_id,title_id,run_id) VALUES($1,'a','2'),($1,'b','1'),($1,'a','1')`,
+		`INSERT INTO run_episode_progress VALUES($1,'a','2','s1e1','skipped')`,
+		`INSERT INTO run_milestones VALUES($1,'b','1','boss','Defeated boss')`,
+		`INSERT INTO game_achievements(user_id,title_id,provider_game_id,achievement_id) VALUES($1,'b','123','abc')`,
+	} {
+		if _, err := pool.Exec(t.Context(), query, user); err != nil {
+			t.Fatalf("seed library: %v", err)
+		}
+	}
+	items, err := New(pool, Config{}).LoadLibrary(t.Context(), user)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("library = %#v, %v", items, err)
+	}
+	show, game := items[0], items[1]
+	if show.Media != "show" || show.Title != "Example" || len(show.Runs) != 2 || show.Runs[0].ID != "1" ||
+		len(show.Runs[0].MilestoneIDs) != 0 || len(show.Runs[1].SkippedEpisodeIDs) != 1 ||
+		show.Runs[1].SkippedEpisodeIDs[0] != "s1e1" || show.AchievementIDs == nil || len(show.AchievementIDs) != 0 {
+		t.Fatalf("show = %#v", show)
+	}
+	if game.Media != "game" || len(game.Runs) != 1 || len(game.Runs[0].MilestoneIDs) != 1 ||
+		game.Runs[0].MilestoneIDs[0] != "boss" || len(game.AchievementIDs) != 1 || game.AchievementIDs[0] != "123:abc:casual" {
+		t.Fatalf("game = %#v", game)
+	}
+}

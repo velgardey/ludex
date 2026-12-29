@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"io/fs"
 	"log/slog"
 	"ludex/backend/db"
 	"ludex/backend/internal/catalog"
@@ -56,6 +57,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("LUDEX_ENV")), "production") {
+		if err := validateProduction(command, cfg); err != nil {
+			return err
+		}
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("database connection unavailable")
@@ -74,7 +80,14 @@ func run() error {
 		return db.Migrate(ctx, pool)
 	}
 	cat := catalog.New(catalog.Config{TMDBKey: os.Getenv("TMDB_API_KEY"), TMDBToken: os.Getenv("TMDB_READ_ACCESS_TOKEN"), TwitchClientID: os.Getenv("TWITCH_CLIENT_ID"), TwitchSecret: os.Getenv("TWITCH_CLIENT_SECRET")})
-	app := core.New(pool, core.Config{Env: platform.Env("LUDEX_ENV", "development"), InviteCode: os.Getenv("LUDEX_LOCAL_INVITE"), MaxAccounts: 100, GoogleWebClientID: os.Getenv("GOOGLE_WEB_CLIENT_ID"), GoogleWebClientSecret: os.Getenv("GOOGLE_WEB_CLIENT_SECRET"), GoogleAndroidClientID: os.Getenv("GOOGLE_ANDROID_CLIENT_ID"), RedirectURI: platform.Env("GOOGLE_REDIRECT_URI", "http://localhost:4000/api/auth/google/callback"), WebOrigin: platform.Env("LUDEX_WEB_ORIGIN", "http://localhost:3001"), AllowedOrigins: strings.Split(platform.Env("LUDEX_CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ","), ModeratorEmails: strings.Split(os.Getenv("LUDEX_MODERATOR_EMAILS"), ","), CatalogSearch: func(ctx context.Context, text, media, region string) ([]core.CatalogHit, error) {
+	cursorKey, err := hex.DecodeString(os.Getenv("LUDEX_CURSOR_SIGNING_KEY"))
+	if err != nil || (len(cursorKey) != 0 && len(cursorKey) != 32) {
+		return fmt.Errorf("LUDEX_CURSOR_SIGNING_KEY must contain 32 hex-encoded bytes")
+	}
+	if command == "serve" && len(cursorKey) == 0 && os.Getenv("LUDEX_ENV") == "production" {
+		slog.Warn("Set LUDEX_CURSOR_SIGNING_KEY to preserve feed pagination across replicas and restarts")
+	}
+	app := core.New(pool, core.Config{CursorSigningKey: cursorKey, Env: platform.Env("LUDEX_ENV", "development"), InviteCode: os.Getenv("LUDEX_LOCAL_INVITE"), MaxAccounts: 100, GoogleWebClientID: os.Getenv("GOOGLE_WEB_CLIENT_ID"), GoogleWebClientSecret: os.Getenv("GOOGLE_WEB_CLIENT_SECRET"), GoogleAndroidClientID: os.Getenv("GOOGLE_ANDROID_CLIENT_ID"), RedirectURI: platform.Env("GOOGLE_REDIRECT_URI", "http://localhost:4000/api/auth/google/callback"), WebOrigin: platform.Env("LUDEX_WEB_ORIGIN", "http://localhost:3001"), AllowedOrigins: strings.Split(platform.Env("LUDEX_CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ","), ModeratorEmails: strings.Split(os.Getenv("LUDEX_MODERATOR_EMAILS"), ","), CatalogBrowse: cat.Browse, CatalogSearch: func(ctx context.Context, text, media, region string) ([]core.CatalogHit, error) {
 		hits, e := cat.Search(ctx, text, media, region)
 		if e != nil {
 			return nil, e
@@ -94,32 +107,36 @@ func run() error {
 		json.Unmarshal(b, &v)
 		return v, e
 	}})
-	aiKey := ""
-	if os.Getenv("LUDEX_AI_ENABLED") == "true" {
-		aiKey = os.Getenv("AZURE_OPENAI_API_KEY")
-	}
-	ai := companion.New(pool, companion.Config{AzureEndpoint: platform.Env("AZURE_OPENAI_ENDPOINT", "https://thehub.services.ai.azure.com/openai/v1"), AzureDeployment: platform.Env("AZURE_OPENAI_CHAT_DEPLOYMENT", "gpt-6-luna"), EmbeddingDeployment: platform.Env("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "text-embedding-3-large"), AzureAPIKey: aiKey, AzureEnabled: aiKey != "", CloudConsent: func(ctx context.Context, user string) (bool, error) {
+	aiConfig := azureConfig()
+	aiConfig.CloudConsent = func(ctx context.Context, user string) (bool, error) {
 		var allowed bool
 		e := pool.QueryRow(ctx, "SELECT COALESCE((notification_preferences->>'aiCloudConsent')::boolean,false) FROM account_settings WHERE user_id=$1", user).Scan(&allowed)
 		return allowed, e
-	}, ResolveUser: app.ResolveUser, ApplyProgress: app.ApplyProgress, Catalog: cat, LoadLibrary: func(ctx context.Context, user string) ([]companion.LibraryRecord, error) {
+	}
+	aiConfig.ResolveUser = app.ResolveUser
+	aiConfig.ApplyProgress = app.ApplyProgress
+	aiConfig.Catalog = cat
+	aiConfig.LoadLibrary = func(ctx context.Context, user string) ([]companion.LibraryRecord, error) {
 		items, e := app.LoadLibrary(ctx, user)
 		if e != nil {
 			return nil, e
 		}
 		out := []companion.LibraryRecord{}
 		for _, item := range items {
-			var title, media string
-			pool.QueryRow(ctx, "SELECT title,media FROM titles WHERE id=$1", item.TitleID).Scan(&title, &media)
+			if item.Archived != nil && *item.Archived {
+				continue
+			}
 			runs, _ := json.Marshal(item.Runs)
 			note := ""
 			if item.Note != nil {
 				note = *item.Note
 			}
-			out = append(out, companion.LibraryRecord{TitleID: item.TitleID, Title: title, Media: media, State: item.State, Version: int(item.Version), Rating: item.Rating, Liked: item.Liked, Note: note, Runs: runs})
+			out = append(out, companion.LibraryRecord{TitleID: item.TitleID, Title: item.Title, Media: item.Media, State: item.State, Version: int(item.Version), Rating: item.Rating, Liked: item.Liked, Note: note, Runs: runs})
 		}
 		return out, nil
-	}, Limits: companion.Limits{UserDailyMicros: 5000, MonthlyResponsesPerUser: 20, MonthlyBudgetMicros: 5000000, SharedDailyMicros: 150000, ResponsesInputMicrosPerMillion: micros("LUDEX_AI_INPUT_USD_PER_MILLION_TOKENS"), ResponsesOutputMicrosPerMillion: micros("LUDEX_AI_OUTPUT_USD_PER_MILLION_TOKENS"), EmbeddingMicrosPerMillion: micros("LUDEX_AI_EMBEDDING_USD_PER_MILLION_TOKENS"), MaxContextTokens: platform.Number("LUDEX_AI_MAX_INPUT_TOKENS", 4000), MaxOutputTokens: platform.Number("LUDEX_AI_MAX_OUTPUT_TOKENS", 600), MaxConcurrentRequests: 2, RequestsPerMinute: 6, MaxLibraryRecords: 12}})
+	}
+	aiConfig.Limits = companion.Limits{UserDailyMicros: 5000, MonthlyResponsesPerUser: 20, MonthlyBudgetMicros: 5000000, SharedDailyMicros: 150000, ResponsesInputMicrosPerMillion: micros("LUDEX_AI_INPUT_USD_PER_MILLION_TOKENS"), ResponsesOutputMicrosPerMillion: micros("LUDEX_AI_OUTPUT_USD_PER_MILLION_TOKENS"), EmbeddingMicrosPerMillion: micros("LUDEX_AI_EMBEDDING_USD_PER_MILLION_TOKENS"), MaxContextTokens: platform.Number("LUDEX_AI_MAX_INPUT_TOKENS", 4000), MaxOutputTokens: platform.Number("LUDEX_AI_MAX_OUTPUT_TOKENS", 600), MaxConcurrentRequests: 2, RequestsPerMinute: 6, MaxLibraryRecords: 12}
+	ai := companion.New(pool, aiConfig)
 	key, _ := hex.DecodeString(os.Getenv("LUDEX_TOKEN_ENCRYPTION_KEY"))
 	conn := connections.New(pool, connections.Config{ResolveUser: app.ResolveUser, ApplyProgress: app.ApplyProgress, ApplyLibrary: app.ApplyLibrary, EpisodeExists: func(ctx context.Context, title, episode string) (bool, error) {
 		hit, e := app.GetTitle(ctx, title)
@@ -155,13 +172,20 @@ func run() error {
 	}
 	router := productRouter(app, ai, conn, plan)
 	server := &http.Server{Addr: platform.Env("LUDEX_HOST", "127.0.0.1") + ":" + platform.Env("PORT", "4000"), Handler: platform.Protect(router, strings.Split(platform.Env("LUDEX_CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ",")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	if dir := os.Getenv("LUDEX_WEB_DIR"); dir != "" {
+		site := os.DirFS(dir)
+		if _, err := fs.Stat(site, "index.html"); err != nil {
+			return fmt.Errorf("missing web export: %w", err)
+		}
+		server.Handler = withWeb(server.Handler, site)
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, c := context.WithTimeout(context.Background(), 8*time.Second)
 		defer c()
 		server.Shutdown(shutdown)
 	}()
-	slog.Info("Ludex Go API ready", "address", server.Addr, "cloudAI", aiKey != "")
+	slog.Info("Ludex Go API ready", "address", server.Addr, "azureConfigured", aiConfig.AzureEnabled)
 	err = server.ListenAndServe()
 	if err == http.ErrServerClosed {
 		return nil
@@ -190,4 +214,18 @@ func productRouter(app, ai, conn, plan http.Handler) http.Handler {
 			app.ServeHTTP(w, r)
 		}
 	})
+}
+
+// Prefer Ludex-specific variables while supporting existing deployments.
+func azureConfig() companion.Config {
+	cfg := companion.Config{
+		AzureEndpoint:       platform.Env("LUDEX_AZURE_OPENAI_ENDPOINT", platform.Env("AZURE_OPENAI_ENDPOINT", "https://thehub.services.ai.azure.com/openai/v1")),
+		AzureDeployment:     platform.Env("LUDEX_AZURE_OPENAI_CHAT_DEPLOYMENT", platform.Env("AZURE_OPENAI_CHAT_DEPLOYMENT", "gpt-6-luna")),
+		EmbeddingDeployment: platform.Env("LUDEX_AZURE_OPENAI_EMBEDDING_DEPLOYMENT", platform.Env("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "text-embedding-3-large")),
+	}
+	if os.Getenv("LUDEX_AI_ENABLED") == "true" {
+		cfg.AzureAPIKey = platform.Env("LUDEX_AZURE_OPENAI_API_KEY", os.Getenv("AZURE_OPENAI_API_KEY"))
+		cfg.AzureEnabled = cfg.AzureAPIKey != ""
+	}
+	return cfg
 }

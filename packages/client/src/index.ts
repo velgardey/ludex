@@ -2,6 +2,8 @@ import type {
   Activity,
   ActivityPage,
   Audience,
+  BrowsePage,
+  BrowseQuery,
   CatalogHit,
   Collection,
   CommandResult,
@@ -18,6 +20,15 @@ import type {
   User,
 } from "../../domain/src/types.ts";
 export * from "../../domain/src/index.ts";
+export type ViewerStatus = {
+  following: boolean;
+  followers: number;
+  followingCount: number;
+  friendship: unknown;
+};
+
+export type DiscoveredUser = User & { viewerStatus?: ViewerStatus };
+
 export class LudexError extends Error {
   code: string;
   status: number;
@@ -109,6 +120,12 @@ export class LudexClient {
       if (value) search.set(key, value);
     return this.request(`/catalog/search?${search}`);
   }
+  browseCatalog(query: BrowseQuery): Promise<BrowsePage> {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(query))
+      if (value !== undefined && String(value)) search.set(key, String(value));
+    return this.request(`/catalog/browse?${search}`);
+  }
   getTitle(id: string): Promise<CatalogHit> {
     return this.request(`/catalog/title?id=${encodeURIComponent(id)}`);
   }
@@ -174,12 +191,7 @@ export class LudexClient {
   > {
     return this.request("/social/review/drafts");
   }
-  socialStatus(userId: string): Promise<{
-    following: boolean;
-    followers: number;
-    followingCount: number;
-    friendship: unknown;
-  }> {
+  socialStatus(userId: string): Promise<ViewerStatus> {
     return this.request(`/social/status?userId=${encodeURIComponent(userId)}`);
   }
   readUsers(text = ""): Promise<User[]> {
@@ -188,7 +200,7 @@ export class LudexClient {
   searchPeople(text = ""): Promise<User[]> {
     return this.discoverUsers(text);
   }
-  discoverUsers(text = ""): Promise<User[]> {
+  discoverUsers(text = ""): Promise<DiscoveredUser[]> {
     return this.request(`/social/users?text=${encodeURIComponent(text)}`);
   }
   follow(targetId: string, following = true): Promise<void> {

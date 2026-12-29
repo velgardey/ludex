@@ -15,16 +15,16 @@ import type {
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { Appbar, Button, FAB, Text, Chip } from "react-native-paper";
+import { Appbar, Button, FAB, Text } from "react-native-paper";
 import Animated, {
   cancelAnimation,
   Easing,
   Extrapolation,
-  FadeInDown,
   interpolate,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
@@ -33,7 +33,6 @@ import { colors, display, font, type, mediaAccent } from "./theme";
 import { useLudex } from "./state";
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-const HERO_ENTRANCE = FadeInDown.duration(270).easing(EASE_OUT);
 const PRESS_IN_SCALE = 0.975;
 const PRESS_DURATION = 120;
 
@@ -64,11 +63,11 @@ export function MotionPressable({
   }));
 
   useEffect(() => {
-    if (reducedMotion) {
+    if (reducedMotion || disabled) {
       cancelAnimation(scale);
       scale.set(1);
     }
-  }, [reducedMotion, scale]);
+  }, [disabled, reducedMotion, scale]);
 
   const handlePressIn = (event: GestureResponderEvent) => {
     if (motionEnabled && !disabled) {
@@ -77,8 +76,8 @@ export function MotionPressable({
     onPressIn?.(event);
   };
   const handlePressOut = (event: GestureResponderEvent) => {
-    if (motionEnabled) {
-      scale.set(withTiming(1, { duration: PRESS_DURATION, easing: EASE_OUT }));
+    if (motionEnabled && !disabled) {
+      scale.set(withSpring(1, { duration: 310, dampingRatio: 0.62 }));
     } else {
       scale.set(1);
     }
@@ -89,6 +88,7 @@ export function MotionPressable({
     <Pressable
       {...props}
       disabled={disabled}
+      style={({ pressed }) => pressed && reducedMotion && styles.pressed}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       hitSlop={props.hitSlop ?? 6}
@@ -194,19 +194,19 @@ export function Page({
 export function Art({
   title,
   wide = false,
-  height,
+  decorative = false,
   borderRadius = 18,
 }: {
   title: CatalogHit;
   wide?: boolean;
-  height?: number;
+  decorative?: boolean;
   borderRadius?: number;
 }) {
   const { settings } = useLudex();
-  const [failed, setFailed] = React.useState(false);
+  const [failedUri, setFailedUri] = React.useState<string>();
   const uri = wide ? (title.backdrop ?? title.artwork) : title.artwork;
-  const size = height
-    ? { height }
+  const size = decorative
+    ? StyleSheet.absoluteFill
     : wide
       ? { aspectRatio: 16 / 9 }
       : { aspectRatio: 2 / 3 };
@@ -217,27 +217,25 @@ export function Art({
           backgroundColor: colors.surface,
           overflow: "hidden",
           borderRadius,
-          borderWidth: 1,
+          borderWidth: decorative ? 0 : 1,
           borderColor: colors.outline,
         },
         size,
       ]}
     >
-      {uri && !failed && !settings.lowData ? (
+      {uri && uri !== failedUri && !settings.lowData ? (
         <Image
           source={{ uri }}
           contentFit="cover"
           style={StyleSheet.absoluteFill}
-          onError={() => setFailed(true)}
-          accessibilityLabel={`${title.title} artwork`}
+          onError={() => setFailedUri(uri)}
+          accessible={!decorative}
+          accessibilityLabel={decorative ? undefined : `${title.title} artwork`}
         />
-      ) : (
-        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 18 }}>
-          <Text style={[display, { fontSize: wide ? 28 : 19, textAlign: "center" }]}>
+      ) : decorative ? null : (
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: wide ? 14 : 6 }}>
+          <Text numberOfLines={3} style={[display, { fontSize: wide ? 22 : 14, textAlign: "center" }]}>
             {title.title}
-          </Text>
-          <Text style={[styles.metadata, { textAlign: "center" }]}>
-            {title.media.toUpperCase()} · {title.year ?? "Edition unknown"}
           </Text>
         </View>
       )}
@@ -266,7 +264,7 @@ export function Cover({
         {title.title}
       </Text>
       <Text style={styles.metadata}>
-        {title.year} · {title.media}
+        {title.year ? `${title.year} · ` : ""}{title.media}
       </Text>
     </MotionPressable>
   );
@@ -281,7 +279,7 @@ export function Heading({
 }) {
   return (
     <View style={styles.heading}>
-      <Text style={[display, styles.headingTitle]}>{title}</Text>
+      <Text accessibilityRole="header" style={[display, styles.headingTitle]}>{title}</Text>
       {context ? <Text style={styles.headingContext}>{context}</Text> : null}
     </View>
   );
@@ -292,7 +290,7 @@ export function CinematicHeader({
   title,
   accent = colors.coral,
 }: {
-  name: string;
+  name: React.ReactNode;
   title?: CatalogHit;
   accent?: string;
 }) {
@@ -314,7 +312,7 @@ export function CinematicHeader({
     transform: [{ scale: aperture.get() }],
   }));
   const sceneStyle = useAnimatedStyle(() => {
-    if (!motion?.enabled) return {};
+    if (!motion?.enabled) return { opacity: 1, transform: [{ translateY: 0 }] };
     const scrollY = motion.scrollY.get();
     return {
       opacity: interpolate(scrollY, [0, 200, 360], [1, 0.96, 0.82], Extrapolation.CLAMP),
@@ -329,58 +327,47 @@ export function CinematicHeader({
   return (
     <View style={styles.heroFrame}>
       <Animated.View
-        entering={animate ? HERO_ENTRANCE : undefined}
-        style={StyleSheet.absoluteFill}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={[styles.heroScene, sceneStyle]}
       >
-        <Animated.View style={[StyleSheet.absoluteFill, sceneStyle]}>
-          <Animated.View style={[StyleSheet.absoluteFill, apertureStyle]}>
-            {title ? (
-              <Art title={title} wide height={210} borderRadius={0} />
-            ) : settings.lowData ? (
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  { backgroundColor: colors.surface },
-                ]}
-              />
-            ) : (
-              <Image
-                source={require("../assets/art/premiere.webp")}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                accessibilityLabel="Original Ludex premiere stage artwork"
-              />
-            )}
-          </Animated.View>
-          <LinearGradient
-            colors={[
-              "rgba(22,13,32,0.04)",
-              "rgba(22,13,32,0.18)",
-              "rgba(22,13,32,0.96)",
-            ]}
-            locations={[0, 0.46, 1]}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.heroTopline}>
-            <View style={styles.heroMark} />
-            <Text style={styles.heroOverline}>LUDEX · PERSONAL ARCHIVE</Text>
-          </View>
-          <View style={styles.heroCopy}>
-            <Text style={styles.heroTitle} adjustsFontSizeToFit minimumFontScale={0.74}>
-              {name}
-            </Text>
-            {title ? (
-              <Text variant="titleMedium" style={{ color: accent, marginTop: 10 }}>
-                Featured · {title.title}
-              </Text>
-            ) : (
-              <Text variant="bodyLarge" style={styles.heroSubhead}>
-                A record of what moved you.
-              </Text>
-            )}
-          </View>
+        <Animated.View style={[StyleSheet.absoluteFill, apertureStyle]}>
+          {title ? (
+            <Art title={title} wide decorative borderRadius={0} />
+          ) : settings.lowData ? (
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: colors.surface },
+              ]}
+            />
+          ) : (
+            <Image
+              source={require("../assets/art/premiere.webp")}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              accessibilityLabel="Original Ludex premiere stage artwork"
+            />
+          )}
         </Animated.View>
       </Animated.View>
+      <LinearGradient
+        colors={["#160D20CC", "#160D2026", "#160D20D9", "#160D20FA"]}
+        locations={[0, 0.33, 0.67, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+      <LinearGradient
+        colors={["#47324DDF", "#25172DEB", "#1F1126F2"]}
+        locations={[0, 0.38, 1]}
+        style={styles.heroCopy}
+      >
+        <Text accessibilityRole="header" style={styles.heroTitle}>{name}</Text>
+        {title ? (
+          <Text variant="titleMedium" style={{ color: accent, marginTop: 6, textAlign: "center" }}>
+            Featured · {title.title}
+          </Text>
+        ) : null}
+      </LinearGradient>
     </View>
   );
 }
@@ -406,7 +393,7 @@ export function Landscape({
         {title.title}
       </Text>
       <Text style={styles.metadata}>
-        {title.year} · {title.media}
+        {title.year ? `${title.year} · ` : ""}{title.media}
       </Text>
     </MotionPressable>
   );
@@ -446,7 +433,7 @@ export function Empty({
 }) {
   return (
     <View style={styles.empty}>
-      <Text style={[display, styles.emptyTitle]}>{title}</Text>
+      <Text accessibilityRole="header" style={[display, styles.emptyTitle]}>{title}</Text>
       <Text variant="bodyLarge" style={styles.emptyText}>
         {text}
       </Text>
@@ -485,36 +472,36 @@ export function MediaFilters({
   onChange: (s: string) => void;
 }) {
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ marginBottom: 18 }}
-      contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingHorizontal: 4 }}
-    >
+    <View style={styles.filters}>
       {[
         ["all", "All media"],
         ["movie", "Films"],
         ["show", "TV"],
         ["game", "Games"],
       ].map(([v, label]) => (
-        <Chip
+        <MotionPressable
           key={v}
-          selected={v === value}
+          accessibilityRole="button"
+          accessibilityState={{ selected: v === value }}
+          hitSlop={0}
           onPress={() => onChange(v)}
           style={[
             styles.filterChip,
             v === value ? styles.selectedFilterChip : styles.idleFilterChip,
           ]}
-          textStyle={[
-            styles.filterLabel,
-            v === value ? { color: colors.ink } : { color: colors.pearl },
-          ]}
-          showSelectedCheck={false}
         >
-          {label}
-        </Chip>
+          <LinearGradient
+            pointerEvents="none"
+            colors={["#FFF6FF52", "#F3DFFF0A", "#160D2000", "#160D2029"]}
+            locations={[0, 0.38, 0.54, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+          <Text style={[styles.filterLabel, { color: v === value ? colors.ink : colors.pearl }]}>
+            {label}
+          </Text>
+        </MotionPressable>
       ))}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -528,57 +515,46 @@ export const styles = StyleSheet.create({
   headingTitle: { textAlign: "center", fontSize: 31, lineHeight: 37, letterSpacing: -0.8 },
   headingContext: { ...type.metadata, textAlign: "center", color: colors.muted, marginTop: 7, fontSize: 13 },
   heroFrame: {
-    height: 204,
-    marginHorizontal: -18,
-    marginTop: -2,
-    marginBottom: 20,
+    minHeight: 188,
+    justifyContent: "flex-end",
+    paddingHorizontal: 14,
+    paddingTop: 90,
+    paddingBottom: 14,
+    marginBottom: 18,
     overflow: "hidden",
-    borderTopLeftRadius: 58,
-    borderTopRightRadius: 58,
-    borderBottomLeftRadius: 5,
-    borderBottomRightRadius: 5,
+    borderTopLeftRadius: 52,
+    borderTopRightRadius: 52,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
     backgroundColor: colors.surface,
-    borderBottomWidth: 1,
+    borderWidth: 1,
     borderColor: colors.outline,
+    borderTopColor: "#F3DFFF66",
   },
-  heroTopline: {
-    position: "absolute",
-    top: 16,
-    left: 18,
-    right: 18,
-    flexDirection: "row",
+  heroScene: { ...StyleSheet.absoluteFill, bottom: -16 },
+  heroCopy: {
     alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#F3DFFF30",
+    borderTopColor: "#F3DFFF70",
+    paddingHorizontal: 12,
+    paddingVertical: 12,
   },
-  heroMark: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.coral,
-  },
-  heroOverline: {
-    color: colors.pearl,
-    ...font.semibold,
-    fontSize: 9,
-    letterSpacing: 1.6,
-  },
-  heroCopy: { position: "absolute", left: 16, right: 16, bottom: 14, alignItems: "center" },
   heroTitle: {
     ...display,
     textAlign: "center",
     fontSize: 31,
     letterSpacing: -0.8,
-    lineHeight: 36,
+    lineHeight: 42,
   },
-  heroSubhead: { ...type.body, color: colors.pearl, marginTop: 5, fontSize: 13 },
   coverTitle: { ...type.title, marginTop: 9, marginBottom: 2 },
   landscapeTitle: { ...type.title, marginTop: 9 },
   mediaBadge: {
     alignSelf: "flex-start",
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 10,
   },
   mediaBadgeLabel: {
     color: colors.ink,
@@ -587,12 +563,13 @@ export const styles = StyleSheet.create({
     letterSpacing: 1.1,
   },
   audienceBadge: {
+    backgroundColor: "#160D20ED",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 4,
+    borderRadius: 10,
     borderWidth: 1,
   },
   audienceDot: { width: 5, height: 5, borderRadius: 3 },
@@ -619,18 +596,42 @@ export const styles = StyleSheet.create({
     bottom: 18,
     right: 20,
     backgroundColor: colors.coral,
-    borderRadius: 10,
+    borderRadius: 20,
+    borderTopColor: "#F3DFFF99",
+    borderTopWidth: 2,
     elevation: 8,
   },
+  pressed: { opacity: 0.75 },
+  filters: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 6,
+    marginBottom: 18,
+  },
   filterChip: {
-    marginRight: 8,
-    minHeight: 40,
-    borderRadius: 7,
-    borderColor: colors.outline,
+    minHeight: 48,
+    minWidth: 48,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 17,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderTopColor: "#F3DFFF80",
   },
   selectedFilterChip: { backgroundColor: colors.coral, borderColor: colors.coral },
-  idleFilterChip: { backgroundColor: colors.surface },
-  filterLabel: { ...font.semibold, letterSpacing: 0 },
+  idleFilterChip: { backgroundColor: colors.surface, borderColor: colors.outline },
+  filterLabel: { ...font.semibold, fontSize: 13, letterSpacing: 0 },
+  search: {
+    marginBottom: 16,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.outline,
+    borderTopColor: "#F3DFFF66",
+  },
   input: { marginBottom: 12, backgroundColor: colors.surface },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   section: { marginVertical: 22 },

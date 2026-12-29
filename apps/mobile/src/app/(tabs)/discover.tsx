@@ -7,7 +7,6 @@ import { colors, font } from "../../theme";
 import { useLudex } from "../../state";
 import {
   Page,
-  Heading,
   Cover,
   MediaFilters,
   styles,
@@ -60,16 +59,11 @@ export default function Discover() {
   return (
     <View style={{ flex: 1 }}>
       <Page title="Discover">
-        <Heading
-          context="Films, series, games and the people who love them."
-          title="Find your next favorite."
-        />
         <Searchbar
           value={query}
           onChangeText={setQuery}
           placeholder="Titles and people"
-          style={discoverStyles.search}
-          inputStyle={{ minHeight: 42 }}
+          style={styles.search}
         />
         <MediaFilters value={media} onChange={setMedia} />
         <Text variant="titleMedium" style={discoverStyles.catalogTitle}>
@@ -93,9 +87,6 @@ export default function Discover() {
         <View style={discoverStyles.peopleSection}>
           <Text variant="headlineSmall" style={discoverStyles.peopleTitle}>
             People to follow
-          </Text>
-          <Text style={[styles.metadata, { marginBottom: 12 }]}>
-            Find a point of view worth following.
           </Text>
           {users
             .filter((u) => u.id !== session?.user.id)
@@ -124,7 +115,7 @@ export default function Discover() {
                   style={{ borderRadius: 14 }}
                   onPress={async () => {
                     if (!session || preview) {
-                      setNotice("Sign in to follow real people");
+                      setNotice("Sign in to follow people");
                       return;
                     }
                     try {
@@ -147,11 +138,6 @@ export default function Discover() {
 }
 
 const discoverStyles = {
-  search: {
-    marginBottom: 16,
-    borderRadius: 7,
-    backgroundColor: colors.surface,
-  },
   catalogTitle: {
     ...font.semibold,
     textAlign: "center" as const,
@@ -159,9 +145,7 @@ const discoverStyles = {
     marginBottom: 10,
   },
   catalog: {
-    gap: 12,
     paddingBottom: 8,
-    paddingHorizontal: 2,
   },
   peopleSection: {
     marginTop: 22,
@@ -172,7 +156,7 @@ const discoverStyles = {
   peopleTitle: {
     ...font.semibold,
     textAlign: "center" as const,
-    marginBottom: 5,
+    marginBottom: 12,
     color: colors.pearl,
   },
   personRow: {

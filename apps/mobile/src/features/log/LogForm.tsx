@@ -55,7 +55,7 @@ export function LogForm({
         : title.media === "show"
           ? "episode-watched"
           : "game-session",
-    day: new Date().toISOString().slice(0, 10),
+    day: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     rating: "",
     note: "",
     liked: false,
@@ -66,7 +66,7 @@ export function LogForm({
     emulator: item?.emulator ?? "",
     milestone: "",
     hideSpoilers: false,
-    newRun: false,
+    newRun: title.media === "movie" && !!item?.runs.some(run => run.movieViewed),
     ...draft,
   });
   const [error, setError] = useState("");
@@ -190,8 +190,7 @@ export function LogForm({
           </ScrollView>
         </View>
       ) : null}
-      {form.kind === "game-session" ? (
-        <>
+      {form.kind === "game-session" || form.kind === "story-completed" ? (
           <TextInput
             mode="outlined"
             label="Minutes (optional)"
@@ -200,6 +199,9 @@ export function LogForm({
             keyboardType="number-pad"
             style={styles.input}
           />
+      ) : null}
+      {form.kind === "game-session" ? (
+        <>
           <TextInput
             mode="outlined"
             label="Played on device"
@@ -243,11 +245,11 @@ export function LogForm({
       />
       <TextInput
         mode="outlined"
-        accessibilityLabel="Rating (optional, 1–10)"
-        label="Rating (optional, 1–10)"
+        accessibilityLabel="Rating (optional, 0.5–10)"
+        label="Rating (optional, 0.5–10)"
         value={form.rating}
         onChangeText={(rating) => update({ rating })}
-        keyboardType="number-pad"
+        keyboardType="decimal-pad"
         style={styles.input}
       />
       <Checkbox.Item

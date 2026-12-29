@@ -29,3 +29,13 @@ test("game session records minutes without inventing story completion", () => {
   );
   expect(command.change).toMatchObject({ kind: "game-session", minutes: 45 });
 });
+
+test("backdated story completion includes the final session in one command", () => {
+  const command = makeLog(
+    { id: "game", media: "game", title: "Game", providerIds: {} },
+    undefined,
+    { minutes: 37, complete: true, day: "2025-01-10", audience: "private" },
+  );
+  expect(command.change).toMatchObject({ kind: "story-completed", minutes: 37 });
+  expect(command.occurredAt).toEqual({ precision: "day", day: "2025-01-10" });
+});

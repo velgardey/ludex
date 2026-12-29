@@ -143,3 +143,13 @@ it("an HTTP 409 stops automatic retries and preserves the original command", asy
   expect((await store.pending())[0].status).toBe("conflict");
   expect((await store.pending())[0].payload).toEqual(command);
 });
+
+it("stops dispatching queued work when the session changes", async () => {
+  const store = open();
+  await store.init();
+  await store.enqueue("progress", command);
+  const send = jest.fn();
+  await drain(store, send, () => false);
+  expect(send).not.toHaveBeenCalled();
+  expect(await store.pending()).toHaveLength(1);
+});

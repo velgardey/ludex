@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -483,7 +484,9 @@ func (h *Handler) importCommand(batchID string, row ImportRow) (json.RawMessage,
 	date := map[string]string{"precision": "unknown"}
 	occurredOn := row.Date
 	if occurredOn == "" && row.Media == "game" {
-		occurredOn = row.PlayedOn
+		if _, err := time.Parse("2006-01-02", row.PlayedOn); err == nil {
+			occurredOn = row.PlayedOn
+		}
 	}
 	if occurredOn != "" {
 		date = map[string]string{"precision": "day", "day": occurredOn}

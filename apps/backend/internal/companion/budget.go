@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,7 +67,13 @@ func (b *budgetStore) reserve(ctx context.Context, userID, requestID, callKind s
 	}
 	defer tx.Rollback(ctx)
 	var conversationID string
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM assistant_conversations WHERE user_id = $1`, userID).Scan(&conversationID); err != nil {
+	titleChat := strings.HasPrefix(requestID, titleRequestPrefix)
+	if titleChat {
+		conversationID, err = lockConversation(ctx, tx, userID)
+		if err != nil {
+			return "", err
+		}
+	} else if err := tx.QueryRow(ctx, `SELECT id::text FROM assistant_conversations WHERE user_id = $1`, userID).Scan(&conversationID); err != nil {
 		return "", err
 	}
 	var existing string
@@ -76,6 +83,11 @@ func (b *budgetStore) reserve(ctx context.Context, userID, requestID, callKind s
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
+	}
+	if titleChat {
+		if err := checkRequestLimits(ctx, tx, conversationID, b.limits); err != nil {
+			return "", err
+		}
 	}
 	if callKind == "responses" && b.limits.MonthlyResponsesPerUser <= 0 {
 		return "", ErrAllowanceUnavailable
