@@ -228,7 +228,7 @@ func knownRoute(path, method string) bool {
 		"POST /auth/signup", "POST /auth/login", "POST /auth/logout", "GET /auth/me",
 		"GET /auth/google/start", "POST /auth/google/start", "GET /auth/google/callback", "GET /auth/google/native/challenge", "POST /auth/google/native", "POST /auth/google/native/start", "POST /auth/google/native/exchange",
 		"GET /library", "POST /progress", "POST /library/edit", "POST /progress/correct",
-		"GET /feed", "GET /activity", "GET /social/users", "GET /social/status", "POST /social/follow", "POST /social/friendship",
+		"GET /feed", "GET /activity", "GET /social/friend-ratings", "GET /social/users", "GET /social/status", "POST /social/follow", "POST /social/friendship",
 		"GET /showcase", "POST /showcase", "GET /collection", "POST /collection", "GET /collections",
 		"GET /social/review/drafts", "POST /social/review/draft", "POST /social/review/publish", "POST /social/review/edit",
 		"GET /social/replies", "POST /social/reply", "POST /social/reply/edit", "POST /social/react", "POST /social/block",
@@ -402,6 +402,8 @@ func (a *App) handleCoreRoute(ctx context.Context, r *http.Request, path string,
 		if r.Method == http.MethodGet {
 			return a.socialStatus(ctx, principal, r.URL.Query().Get("userId"))
 		}
+	case "/social/friend-ratings":
+		return a.friendRatings(ctx, principal, r.URL.Query().Get("titleId"))
 	case "/social/users":
 		if r.Method == http.MethodGet {
 			return a.discoverUsers(ctx, principal, r.URL.Query().Get("text"))

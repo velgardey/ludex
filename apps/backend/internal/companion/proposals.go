@@ -1,8 +1,6 @@
 package companion
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +15,7 @@ import (
 )
 
 type proposalDraft struct {
+	AcceptsRating bool
 	ID            string
 	UserID        string
 	Label         string
@@ -45,20 +44,21 @@ type progressCommand struct {
 }
 
 type progressChange struct {
-	Kind           string `json:"kind"`
-	TitleID        string `json:"titleId"`
-	RunID          string `json:"runId,omitempty"`
-	SessionID      string `json:"sessionId,omitempty"`
-	Medium         string `json:"medium,omitempty"`
-	Minutes        *int   `json:"minutes,omitempty"`
-	PlayedOn       string `json:"playedOn,omitempty"`
-	Emulator       string `json:"emulator,omitempty"`
-	EpisodeID      string `json:"episodeId,omitempty"`
-	MilestoneID    string `json:"milestoneId,omitempty"`
-	Label          string `json:"label,omitempty"`
-	ProviderGameID string `json:"providerGameId,omitempty"`
-	AchievementID  string `json:"achievementId,omitempty"`
-	Mode           string `json:"mode,omitempty"`
+	Kind           string   `json:"kind"`
+	TitleID        string   `json:"titleId"`
+	RunID          string   `json:"runId,omitempty"`
+	SessionID      string   `json:"sessionId,omitempty"`
+	Medium         string   `json:"medium,omitempty"`
+	Minutes        *int     `json:"minutes,omitempty"`
+	PlayedOn       string   `json:"playedOn,omitempty"`
+	Emulator       string   `json:"emulator,omitempty"`
+	EpisodeIDs     []string `json:"episodeIds,omitempty"`
+	EpisodeID      string   `json:"episodeId,omitempty"`
+	MilestoneID    string   `json:"milestoneId,omitempty"`
+	Label          string   `json:"label,omitempty"`
+	ProviderGameID string   `json:"providerGameId,omitempty"`
+	AchievementID  string   `json:"achievementId,omitempty"`
+	Mode           string   `json:"mode,omitempty"`
 }
 
 type dateValue struct {
@@ -86,28 +86,21 @@ func validateActionProposals(userID string, actions []wireAction, records []Libr
 		seen[command.CommandID] = true
 		record := recordsByID[command.TitleID]
 		label, summary := proposalPreview(record, command)
-		if len(label) > 120 {
-			label = truncateRunes(label, 120)
-		}
-		if len(summary) > 500 {
-			summary = truncateRunes(summary, 500)
-		}
-		hash := sha256.Sum256(payload)
-		proposals = append(proposals, proposalDraft{
-			ID:            uuid.NewString(),
-			UserID:        userID,
-			Label:         label,
-			Summary:       summary,
-			Payload:       payload,
-			PayloadHash:   hex.EncodeToString(hash[:]),
-			TargetVersion: command.BaseVersion,
-			ExpiresAt:     expiresAt,
-		})
+		proposals = append(proposals, newProposal(userID, label, summary, payload, command.BaseVersion, expiresAt))
 		if len(proposals) == 4 {
 			break
 		}
 	}
 	return proposals
+}
+
+func newProposal(userID, label, summary string, payload json.RawMessage, version int, expiresAt time.Time) proposalDraft {
+	return proposalDraft{
+		ID: uuid.NewString(), UserID: userID,
+		Label: truncateRunes(label, 120), Summary: truncateRunes(summary, 500),
+		Payload: payload, PayloadHash: contentHash(string(payload)),
+		TargetVersion: version, ExpiresAt: expiresAt,
+	}
 }
 
 func decodeProgressCommand(value string) (progressCommand, json.RawMessage, error) {

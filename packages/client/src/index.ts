@@ -20,6 +20,7 @@ import type {
   User,
 } from "../../domain/src/types.ts";
 export * from "../../domain/src/index.ts";
+export type FriendRating = { author: User; rating: number };
 export type ViewerStatus = {
   following: boolean;
   followers: number;
@@ -148,6 +149,9 @@ export class LudexClient {
     for (const [key, value] of Object.entries(query))
       if (value !== undefined) search.set(key, String(value));
     return this.request(`/feed?${search}`);
+  }
+  readFriendRatings(titleId: string): Promise<FriendRating[]> {
+    return this.request(`/social/friend-ratings?titleId=${encodeURIComponent(titleId)}`);
   }
   readActivity(id: string): Promise<Activity> {
     return this.request(`/activity?id=${encodeURIComponent(id)}`);

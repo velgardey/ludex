@@ -257,16 +257,10 @@ func (a *App) browseCatalog(ctx context.Context, values url.Values) (browsePage,
 	if err != nil {
 		return browsePage{}, catalogProblem(err)
 	}
-	page := browsePage{Page: q.Page, HasMore: more, Hits: []CatalogHit{}}
-	if len(items) > 0 {
-		raw, err := json.Marshal(items)
-		if err != nil {
-			return browsePage{}, err
-		}
-		if err = json.Unmarshal(raw, &page.Hits); err != nil {
-			return browsePage{}, err
-		}
+	if items == nil {
+		items = []CatalogHit{}
 	}
+	page := browsePage{Page: q.Page, HasMore: more, Hits: items}
 	for _, item := range page.Hits {
 		if err := a.cacheSearchTitle(ctx, item); err != nil {
 			return browsePage{}, err

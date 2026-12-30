@@ -16,6 +16,7 @@ export type AssistantCitation = {
 };
 
 export type AssistantAction = {
+  acceptsRating?: boolean;
   id: string;
   label: string;
   summary: string;
@@ -59,10 +60,10 @@ export function createAssistantClient(requester: AssistantRequest) {
         requestId,
       });
     },
-    confirmAction(actionId: string): Promise<unknown> {
+    confirmAction(actionId: string, rating?: number): Promise<unknown> {
       return requester.request(
         `/assistant/actions/${encodeURIComponent(actionId)}/confirm`,
-        undefined,
+        rating === undefined ? undefined : { rating },
         "POST",
       );
     },

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,13 +59,14 @@ type Hit struct {
 	Platforms          []string          `json:"platforms,omitempty"`
 	Genres             []string          `json:"genres,omitempty"`
 	Platform           string            `json:"platform,omitempty"`
-	Ended              *bool             `json:"ended,omitempty"`
+	Ended              bool              `json:"ended,omitempty"`
 	Episodes           []Episode         `json:"episodes,omitempty"`
 	Sample             bool              `json:"sample,omitempty"`
 	ArtworkAttribution string            `json:"artworkAttribution,omitempty"`
 }
 
 type Config struct {
+	OMDBKey        string
 	TMDBKey        string
 	TMDBToken      string
 	TwitchClientID string
@@ -167,7 +170,7 @@ func (s *Service) Search(ctx context.Context, text, media, region string) ([]Hit
 		return nil, ErrProviderUnconfigured
 	}
 
-	var hits []Hit
+	hits := make([]Hit, 0, s.cfg.MaxResults)
 	var providerErrs []error
 	succeeded := 0
 	perProviderLimit := s.cfg.MaxResults
@@ -349,14 +352,14 @@ func (s *Service) tmdbTitle(ctx context.Context, providerID, media string) (Hit,
 	hit := tmdbHit(item.ID, media, title, date, date, item.PosterPath, item.BackdropPath, item.Overview)
 	hit.Rating, hit.Popularity, hit.OriginalLanguage = item.VoteAverage, item.Popularity, item.OriginalLanguage
 	hit.addTMDBDetails(item, date)
+	s.addOMDB(ctx, &hit)
 	for _, genre := range item.Genres {
 		if name := strings.TrimSpace(genre.Name); name != "" {
 			hit.Genres = append(hit.Genres, name)
 		}
 	}
 	if media == "show" {
-		ended := strings.EqualFold(item.Status, "Ended")
-		hit.Ended = &ended
+		hit.Ended = strings.EqualFold(item.Status, "Ended")
 		seasons := []int{}
 		for _, season := range item.Seasons {
 			if season.Number > 0 {
@@ -384,7 +387,7 @@ const igdbFields = "fields name,first_release_date,summary,cover.url,genres.name
 func (s *Service) searchIGDB(ctx context.Context, text string, resultLimit int) ([]Hit, error) {
 	query := fmt.Sprintf("search \"%s\"; "+igdbFields+" limit %d;", escapeIGDBSearch(text), resultLimit)
 	if text == "" {
-		query = fmt.Sprintf(igdbFields+" sort follows desc; where follows != null; limit %d;", resultLimit)
+		query = fmt.Sprintf(igdbFields+" where total_rating_count != null & cover != null; sort total_rating_count desc; limit %d;", resultLimit)
 	}
 	return s.igdbResults(ctx, query, resultLimit)
 }
@@ -751,25 +754,10 @@ func cloneHits(hits []Hit) []Hit {
 
 func cloneHit(hit Hit) Hit {
 	hit.Details = hit.Details.clone()
-	if hit.ProviderIDs != nil {
-		providers := make(map[string]string, len(hit.ProviderIDs))
-		for key, value := range hit.ProviderIDs {
-			providers[key] = value
-		}
-		hit.ProviderIDs = providers
-	}
-	hit.Platforms = append([]string(nil), hit.Platforms...)
-	if hit.Genres != nil {
-		hit.Genres = append([]string(nil), hit.Genres...)
-	}
-	if hit.Episodes != nil {
-		hit.Episodes = append([]Episode(nil), hit.Episodes...)
-	}
-	if hit.Ended != nil {
-		ended := *hit.Ended
-		hit.Ended = &ended
-
-	}
+	hit.ProviderIDs = maps.Clone(hit.ProviderIDs)
+	hit.Platforms = slices.Clone(hit.Platforms)
+	hit.Genres = slices.Clone(hit.Genres)
+	hit.Episodes = slices.Clone(hit.Episodes)
 	return hit
 }
 

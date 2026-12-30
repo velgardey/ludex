@@ -186,7 +186,7 @@ function Conversation({
     );
   }
 
-  async function decide(action: AssistantAction, decision: "confirm" | "reject") {
+  async function decide(action: AssistantAction, decision: "confirm" | "reject", rating?: number) {
     setBusyAction(action.id);
     setError("");
     setAuthExpired(false);
@@ -194,10 +194,10 @@ function Conversation({
     try {
       const response =
         decision === "confirm"
-          ? await assistant.confirmAction(action.id)
+          ? await assistant.confirmAction(action.id, rating)
           : await assistant.rejectAction(action.id);
       const status = recordValue(response)?.status;
-      if (status === "rejected") {
+      if ((status === "rejected" && decision === "confirm") || status === "conflict" || (status === "confirmed" && decision === "reject")) {
         await refreshState();
         setError(responseMessage(response, "That action was not accepted. Your journal has not changed."));
         setAuthExpired(false);
@@ -422,10 +422,12 @@ function MessageCard({
   busyAction,
 }: {
   message: AssistantMessage;
-  onDecide: (action: AssistantAction, decision: "confirm" | "reject") => void;
+  onDecide: (action: AssistantAction, decision: "confirm" | "reject", rating?: number) => void;
   onTitle: (titleId: string) => void;
   busyAction: string | null;
 }) {
+  const [score, setScore] = useState("");
+  const invalidScore = score !== "" && (!Number.isInteger(Number(score) * 2) || Number(score) < 0.5 || Number(score) > 10);
   const user = message.role === "user";
   const citations = Array.isArray(message.citations) ? message.citations : [];
   const actions = Array.isArray(message.actions) ? message.actions : [];
@@ -475,12 +477,27 @@ function MessageCard({
           {action.status === "pending" ? (
             <>
               <Text style={local.actionHint}>Nothing changes until you confirm.</Text>
+              {action.acceptsRating ? (
+                <>
+                  <TextInput
+                    label="Optional rating out of 10"
+                    keyboardType="decimal-pad"
+                    mode="outlined"
+                    dense
+                    value={score}
+                    onChangeText={(text) => setScore(text.replace(",", ".").trim())}
+                    error={invalidScore}
+                    disabled={busyAction !== null}
+                  />
+                  {invalidScore ? <Text style={local.actionHint}>Use 0.5 to 10 in half-point steps.</Text> : null}
+                </>
+              ) : null}
               <View style={local.actionButtons}>
                 <Button
                   mode="contained"
                   compact
-                  onPress={() => onDecide(action, "confirm")}
-                  disabled={busyAction !== null}
+                  onPress={() => onDecide(action, "confirm", action.acceptsRating && score ? Number(score) : undefined)}
+                  disabled={busyAction !== null || (action.acceptsRating && invalidScore)}
                   accessibilityLabel={`Confirm ${action.label}`}
                 >
                   Confirm

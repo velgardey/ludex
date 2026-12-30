@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"ludex/backend/internal/ratings"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -169,12 +171,6 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, SendResponse{Status: status, Message: *begin.existingUser, AssistantMessage: *begin.existingReply, Allowance: allowance})
 		return
 	}
-	retrieved, err := s.retrieve(r.Context(), userID, request.RequestID, request.Text)
-	if err != nil {
-		s.store.failRequest(r.Context(), begin.conversationID, request.RequestID, "context-unavailable")
-		writeError(w, http.StatusServiceUnavailable, "assistant-context-unavailable", "Could not load permitted assistant context.", 0)
-		return
-	}
 	var (
 		assistantText string
 		citations     []Citation
@@ -182,34 +178,42 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 		fallback      bool
 		status        string
 	)
-	var prompt string
-	var supplied retrievalResult
-	if s.responsesReady() && s.cloudAllowed(r.Context(), userID) {
-		prompt, supplied = retrieved.cloudContext(request.Text, s.cfg.Limits.MaxContextTokens)
-	}
-	if prompt == "" {
-		assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
+	if match := throughPattern.FindStringSubmatch(request.Text); match != nil {
+		assistantText, citations, proposals = s.episodeProposal(r.Context(), userID, match)
 		fallback, status = true, "fallback"
 	} else {
-		reply, callErr := s.callResponses(r.Context(), userID, request.RequestID, prompt, begin.priorMessages, request.Text)
-		if errors.Is(callErr, ErrAllowanceExhausted) {
-			assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
-			fallback, status = true, "allowance-exhausted"
-		} else if callErr != nil {
-			s.store.failRequest(r.Context(), begin.conversationID, request.RequestID, "provider-failed")
-			writeError(w, http.StatusBadGateway, "assistant-provider-failed", "The cloud assistant could not complete this reply.", 0)
+		retrieved, err := s.retrieve(r.Context(), userID, request.RequestID, request.Text)
+		if err != nil {
+			s.store.failRequest(r.Context(), begin.conversationID, request.RequestID, "context-unavailable")
+			writeError(w, http.StatusServiceUnavailable, "assistant-context-unavailable", "Could not load permitted assistant context.", 0)
 			return
+		}
+		var prompt string
+		var supplied retrievalResult
+		if s.responsesReady() && s.cloudAllowed(r.Context(), userID) {
+			prompt, supplied = retrieved.cloudContext(request.Text, s.cfg.Limits.MaxContextTokens)
+		}
+		if prompt == "" {
+			assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
+			fallback, status = true, "fallback"
 		} else {
-			assistantText = cleanString(reply.Text)
-			citations = filterCitations(reply.Citations, supplied.Docs)
-			proposals = validateActionProposals(userID, reply.Actions, supplied.Records, time.Now().Add(s.cfg.MaxProposalAge))
-			status = "ready"
+			reply, callErr := s.callResponses(r.Context(), userID, request.RequestID, prompt, begin.priorMessages, request.Text)
+			if errors.Is(callErr, ErrAllowanceExhausted) {
+				assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
+				fallback, status = true, "allowance-exhausted"
+			} else if callErr != nil {
+				s.store.failRequest(r.Context(), begin.conversationID, request.RequestID, "provider-failed")
+				writeError(w, http.StatusBadGateway, "assistant-provider-failed", "The cloud assistant could not complete this reply.", 0)
+				return
+			} else {
+				assistantText = cleanString(reply.Text)
+				citations = filterCitations(reply.Citations, supplied.Docs)
+				proposals = validateActionProposals(userID, reply.Actions, supplied.Records, time.Now().Add(s.cfg.MaxProposalAge))
+				status = "ready"
+			}
 		}
 	}
 	assistant := Message{Role: "assistant", Text: assistantText, Citations: citations, Fallback: fallback, Actions: []Action{}}
-	for i := range proposals {
-		assistant.Actions = append(assistant.Actions, Action{ID: proposals[i].ID, Label: proposals[i].Label, Summary: proposals[i].Summary, Status: "pending"})
-	}
 	persisted, err := s.store.completeRequest(r.Context(), begin.conversationID, request.RequestID, assistant, proposals)
 	if err != nil {
 		s.store.failRequest(r.Context(), begin.conversationID, request.RequestID, "persistence-failed")
@@ -229,6 +233,15 @@ func (s *Service) confirmAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "assistant-actions-disabled", "Progress confirmations are unavailable.", 0)
 		return
 	}
+	var options struct {
+		Rating *float64 `json:"rating"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&options); err != io.EOF && (err != nil || decoder.Decode(new(any)) != io.EOF || options.Rating != nil && !ratings.Valid(*options.Rating)) {
+		writeError(w, 400, "invalid-confirmation", "Choose a rating from 0.5 to 10 in half-point steps.", 0)
+		return
+	}
 	actionID := chi.URLParam(r, "actionID")
 	claim, err := s.store.claimProposal(r.Context(), userID, actionID, max(30*time.Second, 2*s.cfg.RequestTimeout))
 	if err != nil {
@@ -244,24 +257,28 @@ func (s *Service) confirmAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	command, payload, err := decodeProgressCommand(string(claim.Payload))
-	if err != nil || command.BaseVersion != claim.TargetVersion {
+	if err != nil || command.CommandID == "" || command.BaseVersion != claim.TargetVersion || contentHash(string(payload)) != claim.PayloadHash {
 		s.store.releaseProposal(r.Context(), userID, actionID)
 		writeError(w, http.StatusInternalServerError, "assistant-action-invalid", "The stored action could not be verified.", 0)
 		return
 	}
-	if payloadHash(payload) != claim.PayloadHash {
-		s.store.releaseProposal(r.Context(), userID, actionID)
-		writeError(w, http.StatusInternalServerError, "assistant-action-invalid", "The stored action could not be verified.", 0)
-		return
+	if options.Rating != nil {
+		if command.Change.Kind != "episodes-through" {
+			s.store.releaseProposal(r.Context(), userID, actionID)
+			writeError(w, 400, "invalid-confirmation", "This action does not accept a rating.", 0)
+			return
+		}
+		command.Rating = options.Rating
+		payload, _ = json.Marshal(command)
 	}
 	result, err := s.cfg.ApplyProgress(r.Context(), userID, payload)
-	if err != nil {
+	var applied struct {
+		Status string `json:"status"`
+	}
+	if err != nil || json.Unmarshal(result, &applied) != nil || applied.Status != "accepted" {
 		s.store.releaseProposal(r.Context(), userID, actionID)
 		writeError(w, http.StatusConflict, "assistant-action-stale", "The library changed or the action could not be applied. Refresh and review it again.", 0)
 		return
-	}
-	if !json.Valid(result) {
-		result = json.RawMessage(`{}`)
 	}
 	if err := s.store.finishProposal(r.Context(), userID, actionID, result); err != nil {
 		writeError(w, http.StatusInternalServerError, "assistant-action-save-failed", "The progress command completed but confirmation state could not be saved.", 0)
@@ -369,14 +386,6 @@ func hasControl(value string) bool {
 		}
 	}
 	return false
-}
-
-func payloadHash(payload []byte) string {
-	command, canonical, err := decodeProgressCommand(string(payload))
-	if err != nil || command.CommandID == "" {
-		return ""
-	}
-	return contentHash(string(canonical))
 }
 
 func (s *Service) cloudAllowed(ctx context.Context, user string) bool {

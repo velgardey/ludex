@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
-import { Text, Banner } from "react-native-paper";
+import { Text, Banner, Button, ActivityIndicator } from "react-native-paper";
 import { useLudex } from "../../state";
 import {
   Page,
@@ -13,9 +13,11 @@ import {
 import { SessionSpread } from "../../features/feed/SessionSpread";
 import { colors } from "../../theme";
 export default function Feed() {
-  const { session, preview, feed, error, newFeed, acceptFeed, refresh } =
+  const { session, preview, feed, feedFilter, selectFeed, changingFeed, error, newFeed, acceptFeed, refresh } =
     useLudex();
   const [media, setMedia] = useState("all");
+  const items = (session ? feed.items : preview?.feed.items ?? [])
+    .filter(a => media === "all" || a.title.media === media);
   return (
     <View style={{ flex: 1 }}>
       <Page title="Ludex" refresh={() => refresh()}>
@@ -58,6 +60,20 @@ export default function Feed() {
             label="Sign in / join"
           />
         ) : null}
+        {session ? (
+          <View style={{ flexDirection: "row", gap: 12, marginBottom: 10 }}>
+            {(["following", "friends"] as const).map(filter => (
+              <Button key={filter}
+                accessibilityState={{ selected: feedFilter === filter }}
+                textColor={feedFilter === filter ? colors.lime : colors.muted}
+                contentStyle={{ minHeight: 48 }}
+                style={{ borderBottomWidth: 2, borderRadius: 0, borderBottomColor: feedFilter === filter ? colors.lime : "transparent" }}
+                onPress={() => selectFeed(filter)}>
+                {filter === "friends" ? "Friends" : "Following"}
+              </Button>
+            ))}
+          </View>
+        ) : null}
         {session || preview ? <MediaFilters value={media} onChange={setMedia} /> : null}
         {session && newFeed ? (
           <Banner
@@ -72,15 +88,16 @@ export default function Feed() {
             Pull down to retry. {error}
           </Text>
         ) : null}
-        {(session ? feed.items : preview?.feed.items ?? [])
-          .filter((a) => media === "all" || a.title.media === media)
-          .map((a) => (
-            <SessionSpread key={a.id} activity={a} />
-          ))}
-        {session && !feed.items.length ? (
+        {session && changingFeed ? <ActivityIndicator accessibilityLabel="Loading activity" /> : null}
+        {items.map(a => <SessionSpread key={a.id} activity={a} />)}
+        {session && !changingFeed && !error && !items.length && feed.items.length ? (
+          <Empty title="No matching activity" text="Try another format to see more posts."
+            action={() => setMedia("all")} label="All media" />
+        ) : null}
+        {session && !changingFeed && !error && !feed.items.length ? (
           <Empty
             title="No new sessions yet"
-            text="Follow people in Discover to see what they watch and play."
+            text={feedFilter === "friends" ? "Shared posts from accepted friends will appear here." : "Follow people in Discover to see what they watch and play."}
             action={() => router.push("/discover")}
             label="Find people"
           />

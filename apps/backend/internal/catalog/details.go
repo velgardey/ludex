@@ -11,6 +11,15 @@ import (
 
 // Details are fetched only for individual titles. All ratings use a ten-point scale.
 type Details struct {
+	Tagline          string                  `json:"tagline,omitempty"`
+	OriginalTitle    string                  `json:"originalTitle,omitempty"`
+	Countries        []string                `json:"countries,omitempty"`
+	Writers          []string                `json:"writers,omitempty"`
+	Studios          []string                `json:"studios,omitempty"`
+	Budget           int64                   `json:"budget,omitempty"`
+	Revenue          int64                   `json:"revenue,omitempty"`
+	Certification    string                  `json:"certification,omitempty"`
+	Awards           string                  `json:"awards,omitempty"`
 	ReleaseDate      string                  `json:"releaseDate,omitempty"`
 	RuntimeMinutes   int                     `json:"runtimeMinutes,omitempty"`
 	Status           string                  `json:"status,omitempty"`
@@ -58,6 +67,9 @@ type WatchOptions struct {
 }
 
 func (d Details) clone() Details {
+	d.Countries = slices.Clone(d.Countries)
+	d.Studios = slices.Clone(d.Studios)
+	d.Writers = slices.Clone(d.Writers)
 	d.Directors = slices.Clone(d.Directors)
 	d.Creators = slices.Clone(d.Creators)
 	d.Cast = slices.Clone(d.Cast)
@@ -81,13 +93,19 @@ type tmdbProvider struct {
 	Name string `json:"provider_name"`
 }
 type tmdbDetails struct {
-	Runtime        int
-	EpisodeRuntime []int  `json:"episode_run_time"`
-	SeasonsCount   int    `json:"number_of_seasons"`
-	EpisodesCount  int    `json:"number_of_episodes"`
-	VoteCount      int    `json:"vote_count"`
-	IMDB           string `json:"imdb_id"`
-	ExternalIDs    struct {
+	Tagline         string
+	OriginalTitle   string                  `json:"original_title"`
+	OriginalName    string                  `json:"original_name"`
+	Countries       []struct{ Name string } `json:"production_countries"`
+	Studios         []struct{ Name string } `json:"production_companies"`
+	Budget, Revenue int64
+	Runtime         int
+	EpisodeRuntime  []int  `json:"episode_run_time"`
+	SeasonsCount    int    `json:"number_of_seasons"`
+	EpisodesCount   int    `json:"number_of_episodes"`
+	VoteCount       int    `json:"vote_count"`
+	IMDB            string `json:"imdb_id"`
+	ExternalIDs     struct {
 		IMDB string `json:"imdb_id"`
 	} `json:"external_ids"`
 	CreatedBy []struct{ Name string } `json:"created_by"`
@@ -163,6 +181,18 @@ func (h *Hit) addTMDBDetails(item tmdbTitleResponse, date string) {
 		h.ReleaseDate = date
 	}
 	h.Status = item.Status
+	h.Tagline = item.Tagline
+	h.OriginalTitle = item.OriginalTitle
+	if h.Media == "show" {
+		h.OriginalTitle = item.OriginalName
+	}
+	h.Budget, h.Revenue = item.Budget, item.Revenue
+	for _, country := range item.Countries {
+		h.Countries = addName(h.Countries, country.Name)
+	}
+	for _, studio := range item.Studios {
+		h.Studios = addName(h.Studios, studio.Name)
+	}
 	h.RuntimeMinutes = item.Runtime
 	if h.RuntimeMinutes == 0 && len(item.EpisodeRuntime) > 0 {
 		h.RuntimeMinutes = item.EpisodeRuntime[0]
@@ -179,7 +209,10 @@ func (h *Hit) addTMDBDetails(item tmdbTitleResponse, date string) {
 		h.Creators = addName(h.Creators, person.Name)
 	}
 	for _, person := range item.Credits.Crew {
-		if person.Job == "Director" {
+		switch person.Job {
+		case "Writer", "Screenplay", "Story":
+			h.Writers = addName(h.Writers, person.Name)
+		case "Director":
 			h.Directors = addName(h.Directors, person.Name)
 		}
 	}

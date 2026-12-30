@@ -230,8 +230,8 @@ func TestSearchWithoutQueryReturnsTrendingMoviesShowsAndGames(t *testing.T) {
 			_, _ = w.Write([]byte(`{"results":[{"id":22,"name":"Trending Show"}]}`))
 		case "/v4/games":
 			body, _ := io.ReadAll(r.Body)
-			if strings.Contains(string(body), `search `) || !strings.Contains(string(body), `sort follows desc`) {
-				t.Errorf("popular IGDB query = %q, want sort by follows without search", body)
+			if strings.Contains(string(body), `search `) || !strings.Contains(string(body), `sort total_rating_count desc`) {
+				t.Errorf("popular IGDB query = %q, want sort by rating count without search", body)
 			}
 			_, _ = w.Write([]byte(`[{"id":23,"name":"Popular Game"}]`))
 		default:

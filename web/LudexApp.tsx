@@ -24,7 +24,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import type { Activity, CatalogHit, Showcase, User } from "@ludex/client";
+import type { Activity, BrowseQuery, CatalogHit, Showcase, User } from "@ludex/client";
 import { useLudex } from "./hooks/useLudex";
 import {
   Collections,
@@ -39,7 +39,7 @@ import { Browse } from "./components/Browse";
 import { Library } from "./components/Library";
 import { Profile } from "./components/Profile";
 import { Companion } from "./components/Companion";
-import { TitleDetails, type Credit } from "./components/TitleDetails";
+import { TitleDetails } from "./components/TitleDetails";
 import { TitleChat } from "./components/TitleChat";
 import { Connections } from "./components/Connections";
 import { Plans } from "./components/Plans";
@@ -71,7 +71,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     [auth, setAuth] = useState<boolean | "login">(false),
     [choosingLog, setChoosingLog] = useState(false),
     [logTitle, setLogTitle] = useState<CatalogHit | null>(null),
-    [credit, setCredit] = useState<Credit>(),
+    [browseQuery, setBrowseQuery] = useState<BrowseQuery>(),
     [detail, setDetail] = useState<CatalogHit | null>(null),
     [profileUser, setProfileUser] = useState<User | null>(null),
     [editing, setEditing] = useState(false),
@@ -265,7 +265,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     }
   };
   const go = (next: Page) => {
-    if (next !== "browse") setCredit(undefined);
+    if (next !== "browse") setBrowseQuery(undefined);
     scrollPositions.current[page] = window.scrollY;
     setPage(next);
     document.getElementById("journal")?.focus({ preventScroll: true });
@@ -659,7 +659,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
               </>
             )}
             {page === "browse" && (
-              <Browse key={JSON.stringify(credit)} credit={credit} client={client} catalog={catalog} library={library} onTitle={openTitle} />
+              <Browse key={JSON.stringify(browseQuery)} initialQuery={browseQuery} client={client} catalog={catalog} library={library} onTitle={openTitle} />
             )}
             {page === "library" && (
               <Library
@@ -1252,7 +1252,10 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           summary={detail}
           client={client}
           region={String(settings.region ?? "US")}
-          item={library.find(i => i.titleId === detail.id && !i.archived)}
+          item={library.find(i => i.titleId === detail.id)}
+          viewerId={session?.user.id}
+          onProfile={user => { setDetail(null); openProfile(user); }}
+          onAchievementsChanged={session ? data.refresh : undefined}
           onClose={() => setDetail(null)}
           onTalk={talkAbout}
           onLog={title => { setDetail(null); requireAccount(() => setLogTitle(title)); }}
@@ -1262,9 +1265,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             setDetail(null);
             askCompanion(`Where did I leave off with ${detail.title}?`);
           }}
-          onCredit={person => {
+          onBrowse={query => {
             setDetail(null);
-            setCredit(person);
+            setBrowseQuery(query);
             go("browse");
             scrollPositions.current.browse = 0;
           }}

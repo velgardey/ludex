@@ -1,0 +1,47 @@
+.tracker {
+  padding-block: 14px;
+  border-block: 1px solid #ffffff26;
+  overflow-wrap: anywhere;
+}
+.heading, .heading h3, .tracker form, .tracker li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.heading, .tracker li { justify-content: space-between; }
+.heading b { color: var(--copper); font-size: 13px; }
+.tracker summary, .undo {
+  padding-block: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--orchid);
+}
+.tracker summary:focus-visible, .tracker :is(input, select):focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: 3px;
+}
+.tracker ul { max-height: 15rem; overflow: auto; }
+.tracker li { border-top: 1px solid #ffffff1f; padding-block: 8px; font-size: 13px; }
+.tracker form { align-items: end; margin: 12px 0 7px; gap: 10px; }
+.tracker label { flex: 1 1 110px; min-width: 0; font-size: 12px; font-weight: 600; }
+.tracker label:first-child { flex: 3 1 225px; }
+.tracker input, .tracker select {
+  display: block;
+  margin-top: 5px;
+  font-size: 15px;
+  font-weight: 450;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: #190e22;
+  border-radius: 14px;
+  border: 1px solid #896992;
+}
+.tracker input::placeholder { color: var(--muted); }
+.tracker form button { flex: 1 1 auto; min-height: 46px; }
+.tracker p { font-size: 13px; margin-top: 7px; color: var(--copper); }
+.tracker [role=alert] { color: #ffac99; }
+.undo { text-decoration: underline; text-underline-offset: 3px; }

@@ -505,3 +505,22 @@ a.citation:hover {
   .refreshButton span { display: none; }
   .refreshButton { justify-content: center; width: 36px; }
 }
+
+.actionRating {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #f1e5f5;
+  margin-top: 10px;
+}
+
+.actionRating select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid #746080;
+  border-radius: 10px;
+  color: inherit;
+  background: #211827;
+}

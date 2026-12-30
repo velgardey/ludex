@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowDown, BookmarkSimple, Check, FilmSlate, GameController, SlidersHorizontal, Star, Television, X } from "@phosphor-icons/react";
+import { ArrowDown, BookmarkSimple, CaretDown, Check, FilmSlate, GameController, SlidersHorizontal, Star, Television, X } from "@phosphor-icons/react";
 import type { BrowseQuery, CatalogHit, LibraryItem, LudexClient } from "@ludex/client";
 import { genres, languages, mergeTitles, networks, platforms, quickGenres, regions, sortChoices, statuses, toggleId } from "../browse";
 import { Artwork } from "./Primitives";
 import styles from "./Browse.module.css";
 
 type Props = {
-  credit?: { role: "director" | "actor" | "creator"; name: string; media: "movie" | "show" };
+  initialQuery?: BrowseQuery;
   client: LudexClient;
   catalog: CatalogHit[];
   library: LibraryItem[];
@@ -83,10 +83,9 @@ function choiceName(options: Record<string, number | string>, id?: number | stri
   return Object.keys(options).find(name => options[name] === id);
 }
 
-export function Browse({ credit, ...props }: Props) {
-  const [query, setQuery] = useState<BrowseQuery>(() => credit
-    ? { media: credit.media, [credit.role]: credit.name }
-    : { media: "movie" });
+export function Browse({ initialQuery, ...props }: Props) {
+  const [query, setQuery] = useState<BrowseQuery>(initialQuery ?? { media: "movie" });
+  const [allGenres, setAllGenres] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [hideSaved, setHideSaved] = useState(false);
   const { media, sort, genre = [], yearFrom, yearTo, minRating, platform, region, language } = query;
@@ -106,6 +105,8 @@ export function Browse({ credit, ...props }: Props) {
     region: choiceName(regions, region),
     minRating: minRating ? `${minRating}+ / 10` : undefined,
   };
+  const extraGenres = Object.keys(genres[media]).filter(name => !quickGenres[media].includes(name)).sort();
+  const visibleGenres = allGenres ? [...quickGenres[media], ...extraGenres] : quickGenres[media];
   const active = Object.entries(chips).filter(([, value]) => value);
   const moreCount = active.length + Number(hideSaved);
   const update = (changes: Partial<BrowseQuery>) => setQuery({ ...query, ...changes });
@@ -144,13 +145,17 @@ export function Browse({ credit, ...props }: Props) {
           </button>
         </div>
         <div className={styles.genres} role="group" aria-label="Quick genres">
-          {quickGenres[media].map(name => {
+          {visibleGenres.map(name => {
             const id = genres[media][name];
             const selected = genre.includes(id);
             return <button key={name} aria-pressed={selected} onClick={() => toggleGenre(id)}>
               {selected && <Check size={14} weight="bold" />}{name}
             </button>;
           })}
+          <button className={styles.moreGenres} aria-expanded={allGenres} onClick={() => setAllGenres(!allGenres)}>
+            {allGenres ? "Fewer genres" : `All ${visibleGenres.length + extraGenres.length} genres`}
+            <CaretDown size={14} />
+          </button>
         </div>
         <div id="browse-filters" hidden={!expanded}>
           <div className={styles.advanced}>
@@ -209,7 +214,7 @@ export function Browse({ credit, ...props }: Props) {
             {hideSaved && <button aria-label="Remove Hide my library" onClick={() => setHideSaved(false)}>
               Hide my library<X size={14} />
             </button>}
-            {genre.filter(id => !quickGenres[media].some(name => genres[media][name] === id)).map(id => {
+            {genre.filter(id => !visibleGenres.some(name => genres[media][name] === id)).map(id => {
               const name = Object.keys(genres[media]).find(k => genres[media][k] === id);
               return <button key={id} aria-label={`Remove ${name}`} onClick={() => toggleGenre(id)}>
                 {name}<X size={14} />
