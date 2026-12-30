@@ -4,7 +4,9 @@ An Android-first journal for films, series and games, with a companion website, 
 
 The current product API is Go + PostgreSQL in `apps/backend`. It uses direct Google OAuth and app-owned sessions, pgx typed SQL, durable progress commands and a separate import worker. Stage A's TypeScript/SQLite API remains available as a recovery/reference implementation; its tests are separate from Go integration tests.
 
-For Render, use the [single-origin deployment guide](docs/operations/render.md) and the root Dockerfile.
+Deploy Ludex with the Render Blueprint and a Neon database. Follow the [deployment guide](docs/operations/render.md#quick-setup-with-the-blueprint).
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/velgardey/ludex)
 
 For release checks see the [Go and web deployment guide](docs/operations/go-beta.md),
 [browser tests](docs/operations/browser-tests.md), [ranking model](docs/recommendations.md)
