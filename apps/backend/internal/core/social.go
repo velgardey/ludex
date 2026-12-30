@@ -603,4 +603,49 @@ func activityPageKey(items []Activity) string {
 	return strings.Join(ids, ",")
 }
 
-func _unusedActivityID(value string) string { return value }
+// Only published activity can contribute a rating. Library scores and drafts
+// are private, even between accepted friends.
+type friendRating struct {
+	Author User    `json:"author"`
+	Rating float64 `json:"rating"`
+}
+
+func (a *App) friendRatings(ctx context.Context, p Principal, titleID string) ([]friendRating, error) {
+	if strings.TrimSpace(titleID) == "" {
+		return nil, badRequest("title-required")
+	}
+	rows, err := a.db.Query(ctx, `
+ SELECT a.author_id::text, a.rating, a.audience_kind, a.circle_id::text,
+        a.spoiler_kind, a.spoiler_title_id, a.required_spoiler_ids, a.progress_event_id
+ FROM activities a JOIN friendships f
+ ON f.user_low=least($1::uuid,a.author_id) AND f.user_high=greatest($1::uuid,a.author_id)
+ WHERE f.status='accepted' AND a.title_id=$2 AND a.rating IS NOT NULL
+ AND NOT a.retracted AND a.audience_kind<>'private'
+ ORDER BY a.published_at DESC, a.id DESC`, p.UserID, titleID)
+	if err != nil {
+		return nil, fmt.Errorf("friend ratings: %w", err)
+	}
+	// Release the connection before running the ordinary activity policy checks.
+	candidates, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (activityRecord, error) {
+		var r activityRecord
+		err := row.Scan(&r.AuthorID, &r.Rating, &r.AudienceKind, &r.CircleID, &r.SpoilerKind, &r.SpoilerTitleID, &r.RequiredSpoilerIDs, &r.ProgressEventID)
+		return r, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	ratings := []friendRating{}
+	seen := map[string]bool{}
+	for _, r := range candidates {
+		if seen[r.AuthorID] || !a.activityVisible(ctx, &p.UserID, r) || !a.mayReveal(ctx, &p.UserID, r.AuthorID, spoilerFromRecord(r)) {
+			continue
+		}
+		user, err := a.publicUser(ctx, r.AuthorID)
+		if err != nil {
+			return nil, err
+		}
+		ratings = append(ratings, friendRating{Author: user, Rating: *r.Rating})
+		seen[r.AuthorID] = true
+	}
+	return ratings, nil
+}

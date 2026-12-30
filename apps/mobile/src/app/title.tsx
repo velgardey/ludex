@@ -3,11 +3,13 @@ import { ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { Button, Text, Checkbox, Chip } from "react-native-paper";
-import type { CatalogHit } from "@ludex/domain";
+import { genreId, ratingLabel, type CatalogHit } from "@ludex/domain";
+import { FriendRatings } from "../FriendRatings";
 import { TitleChat } from "../features/TitleChat";
+import { GameAchievements } from "../features/GameAchievements";
 import { timerMinutes } from "../features/log/timer";
 import { useLudex } from "../state";
-import { Art, Heading, styles } from "../ui";
+import { Art, Cover, Heading, styles } from "../ui";
 import { colors } from "../theme";
 export default function Title() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,13 +32,39 @@ function TitleDetail({ id }: { id: string }) {
   );
   const [busy, setBusy] = useState(false);
   const [timer, setTimer] = useState<number | null>(null);
+  const [filter, setFilter] = useState<number>();
+  const [related, setRelated] = useState<CatalogHit[]>([]);
+  const media = title?.media;
   useEffect(() => {
-    if (!title)
-      client
-        .getTitle(id)
-        .then(setTitle)
-        .catch((e) => setNotice(String(e)));
-  }, [id]);
+    if (id === "hidden") return;
+    let active = true;
+    client.getTitle(id).then(
+      (result) => {
+        if (active) setTitle(result);
+      },
+      (error) => {
+        if (active) setNotice(String(error));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, client, setNotice]);
+  useEffect(() => {
+    if (!media || !filter) return;
+    let active = true;
+    client.browseCatalog({ media, genre: [filter] }).then(
+      (page) => {
+        if (active) setRelated(page.hits.filter((hit) => hit.id !== id));
+      },
+      (error) => {
+        if (active) setNotice(String(error));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [filter, id, media, client, setNotice]);
   useEffect(() => {
     store?.draft<number>("timer:" + id).then(setTimer);
   }, [store, id]);
@@ -82,6 +110,93 @@ function TitleDetail({ id }: { id: string }) {
           context={`${title.media} · ${title.year ?? "Year unknown"}`}
           title={title.title}
         />
+        {title.tagline && (
+          <Text
+            style={{
+              fontFamily: "LudexYellowtail",
+              fontSize: 28,
+              lineHeight: 36,
+              color: colors.orchid,
+            }}
+          >
+            {title.tagline}
+          </Text>
+        )}
+        <Text style={styles.metadata}>
+          {[
+            title.releaseDate,
+            title.status,
+            title.runtimeMinutes && `${title.runtimeMinutes} min`,
+            title.certification,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: 8,
+            marginVertical: 12,
+          }}
+        >
+          {title.genres?.map((name) => {
+            const value = genreId(title.media, name);
+            return (
+              <Chip
+                key={name}
+                selected={value !== undefined && value === filter}
+                onPress={
+                  value
+                    ? () => {
+                        setRelated([]);
+                        setFilter(value === filter ? undefined : value);
+                      }
+                    : undefined
+                }
+              >
+                {name}
+              </Chip>
+            );
+          })}
+        </View>
+        {filter && related.length > 0 ? (
+          <ScrollView
+            horizontal
+            contentContainerStyle={{ gap: 12, marginBottom: 14 }}
+          >
+            {related.map((hit) => (
+              <Cover key={hit.id} title={hit} width={108} />
+            ))}
+          </ScrollView>
+        ) : null}
+        {title.ratings?.map((r) => (
+          <Text key={r.source} style={styles.metadata}>
+            {r.source} · {ratingLabel(r.source, r.rating)}
+          </Text>
+        ))}
+        {session && (
+          <FriendRatings
+            key={session.user.id + id}
+            titleId={id}
+            client={client}
+          />
+        )}
+        {title.directors?.length ? (
+          <Text>Directed by {title.directors.join(", ")}</Text>
+        ) : null}
+        {title.creators?.length ? (
+          <Text>Created by {title.creators.join(", ")}</Text>
+        ) : null}
+        {title.cast?.length ? (
+          <Text style={{ marginVertical: 10 }}>
+            With{" "}
+            {title.cast
+              .slice(0, 5)
+              .map((person) => person.name)
+              .join(", ")}
+          </Text>
+        ) : null}
         {title.synopsis ? (
           <Text
             variant="bodyLarge"
@@ -123,6 +238,7 @@ function TitleDetail({ id }: { id: string }) {
           Write a review
         </Button>
         <TitleChat title={title} />
+        <GameAchievements title={title} />
         <View
           style={{
             flexDirection: "row",

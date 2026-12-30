@@ -86,10 +86,11 @@ type Citation struct {
 }
 
 type Action struct {
-	ID      string `json:"id"`
-	Label   string `json:"label"`
-	Summary string `json:"summary"`
-	Status  string `json:"status"`
+	AcceptsRating bool   `json:"acceptsRating,omitempty"`
+	ID            string `json:"id"`
+	Label         string `json:"label"`
+	Summary       string `json:"summary"`
+	Status        string `json:"status"`
 }
 
 type Message struct {

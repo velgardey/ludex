@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import {
   ArrowUpRight,
   BookmarkSimple,
@@ -10,6 +11,7 @@ import {
   DotsThree,
 } from "@phosphor-icons/react";
 import type { Activity, CatalogHit, User } from "@ludex/client";
+import s from "./Feed.module.css";
 import { useReveal } from "../hooks/useReveal";
 import { Avatar, Artwork, Empty } from "./Primitives";
 export function Feed({
@@ -31,7 +33,14 @@ export function Feed({
   onDiscuss: (a: Activity) => void;
   onMenu: (a: Activity) => void;
 }) {
-  const root = useReveal(items.map(item => item.id).join(","));
+  const [mode, setMode] = useState("All posts");
+  const visible = items.filter(a => {
+    if (mode === "Reviews") return a.kind === "review" && !a.detailHidden;
+    if (mode === "Conversations") return a.replyCount > 0;
+    if (mode === "Liked") return a.likedByViewer;
+    return true;
+  });
+  const root = useReveal(visible.map(item => item.id).join(","));
   if (!items.length)
     return (
       <Empty
@@ -41,7 +50,23 @@ export function Feed({
     );
   return (
     <div className="activity-list" ref={root}>
-      {items.map((a, index) => {
+      <div className={s.choices} role="group" aria-label="Filter loaded posts">
+        {["All posts", "Reviews", "Conversations", "Liked"].map(label => (
+          <button key={label} aria-pressed={mode === label} onClick={() => setMode(label)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {!visible.length && (
+        <div className={s.empty} role="status">
+          No matches in these posts.
+          <button onClick={() => setMode("All posts")}>Show all posts</button>
+        </div>
+      )}
+      {visible.map((a, index) => {
+        const author = a.author ?? people.find(p => p.id === a.authorId);
+        const audience = a.audience?.kind;
+        const rating = a.detailHidden ? undefined : a.rating;
         const spread = index === 0 && !a.detailHidden;
         return (
           <article
@@ -51,21 +76,19 @@ export function Feed({
             <div className="activity-byline">
               <button
                 className="person-button"
-                onClick={() =>
-                  onProfile(
-                    a.author ?? people.find((p) => p.id === a.authorId)!,
-                  )
-                }
+                disabled={!author}
+                onClick={() => author && onProfile(author)}
               >
-                <Avatar name={a.author?.displayName ?? "Member"} />
+                <Avatar name={author?.displayName ?? "Member"} />
                 <span>
-                  <strong>{a.author?.displayName ?? "Member"}</strong>
+                  <strong>{author?.displayName ?? "Member"}</strong>
                   <small>{a.caption}</small>
                 </span>
               </button>
-              <span className="event-time">
+              <span className={`event-time ${s.meta}`}>
+                {audience && <span>{audience}</span>}
                 {a.sample
-                  ? "Yesterday"
+                  ? "Sample"
                   : a.occurredAt.precision === "instant"
                     ? new Date(a.occurredAt.iso).toLocaleDateString("en", {
                         month: "short",
@@ -74,7 +97,7 @@ export function Feed({
                     : a.occurredAt.precision === "day" ? a.occurredAt.day : "Logged"}
               </span>
               <button
-                className="icon-button"
+                className={`icon-button ${s.options}`}
                 aria-label="Activity options"
                 onClick={() => onMenu(a)}
               >
@@ -96,7 +119,7 @@ export function Feed({
                   </span>
                   <h2>{a.title.title}</h2>
                   <span className="spread-meta">
-                    {a.title.year} <span>·</span>{" "}
+                    {a.title.year && <>{a.title.year} · </>}
                     {a.title.genres?.slice(0, 2).join(" / ") ?? a.title.media}
                   </span>
                 </span>
@@ -131,7 +154,7 @@ export function Feed({
                       </>
                     ) : (
                       <>
-                        {a.title.year} ·{" "}
+                        {a.title.year && <>{a.title.year} · </>}
                         {a.title.media === "game"
                           ? "Game"
                           : a.title.media === "show"
@@ -143,23 +166,23 @@ export function Feed({
                   {a.note && !a.detailHidden && (
                     <p className="activity-note">{a.note}</p>
                   )}
-                  {a.rating && (
+                  {rating != null && (
                     <div className="rating">
                       <Star size={13} weight="fill" />
-                      {a.rating}
+                      {rating}
                       <span>/ 10</span>
                     </div>
                   )}
                 </div>
               </div>
             )}
-            {spread && (
+            {spread && (a.note || rating != null) && (
               <div className="spread-note">
                 {a.note && <p>{a.note}</p>}
-                {a.rating && (
+                {rating != null && (
                   <span className="rating">
                     <Star size={14} weight="fill" />
-                    {a.rating}
+                    {rating}
                     <span>/ 10</span>
                   </span>
                 )}
@@ -168,6 +191,7 @@ export function Feed({
             <div className="activity-actions">
               <button
                 className={a.likedByViewer ? "is-liked" : ""}
+                aria-pressed={a.likedByViewer}
                 onClick={() => onReact(a)}
                 aria-label={
                   a.likedByViewer ? "Unlike activity" : "Like activity"
@@ -177,14 +201,14 @@ export function Feed({
                   size={18}
                   weight={a.likedByViewer ? "fill" : "regular"}
                 />
-                <span>{a.reactionCount || "Like"}</span>
+                <span>{a.reactionCount ? `${a.reactionCount} ${a.reactionCount === 1 ? "like" : "likes"}` : "Like"}</span>
               </button>
               <button
                 onClick={() => onDiscuss(a)}
                 aria-label="Discuss activity"
               >
                 <ChatCircle size={18} />
-                <span>{a.replyCount || "Discuss"}</span>
+                <span>{a.replyCount ? `${a.replyCount} ${a.replyCount === 1 ? "reply" : "replies"}` : "Discuss"}</span>
               </button>
               <button
                 disabled={a.title.id === "hidden"}

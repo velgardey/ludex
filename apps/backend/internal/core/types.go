@@ -11,37 +11,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// CatalogHit is the stable portion of a catalog result consumed by the core.
-type CatalogHit struct {
-	catalog.Details
-	ID                 string            `json:"id"`
-	Media              string            `json:"media"`
-	Title              string            `json:"title"`
-	Year               *int              `json:"year,omitempty"`
-	ProviderIDs        map[string]string `json:"providerIds"`
-	Artwork            string            `json:"artwork,omitempty"`
-	Backdrop           string            `json:"backdrop,omitempty"`
-	Synopsis           string            `json:"synopsis,omitempty"`
-	Rating             float64           `json:"rating,omitempty"`
-	Popularity         float64           `json:"popularity,omitempty"`
-	OriginalLanguage   string            `json:"originalLanguage,omitempty"`
-	Platforms          []string          `json:"platforms,omitempty"`
-	Genres             []string          `json:"genres,omitempty"`
-	Platform           string            `json:"platform,omitempty"`
-	Ended              bool              `json:"ended,omitempty"`
-	Episodes           []Episode         `json:"episodes,omitempty"`
-	Sample             bool              `json:"sample,omitempty"`
-	ArtworkAttribution string            `json:"artworkAttribution,omitempty"`
-}
-
-type Episode struct {
-	ID         string  `json:"id"`
-	Order      int     `json:"order"`
-	ReleasedAt *string `json:"releasedAt"`
-	Title      string  `json:"title,omitempty"`
-	Season     *int    `json:"season,omitempty"`
-	Number     *int    `json:"number,omitempty"`
-}
+// Use the same wire types for provider responses and stored catalog entries.
+type CatalogHit = catalog.Hit
+type Episode = catalog.Episode
 
 type Config struct {
 	CursorSigningKey      []byte
@@ -115,20 +87,21 @@ type DateValue struct {
 }
 
 type ProgressChange struct {
-	Kind           string `json:"kind"`
-	TitleID        string `json:"titleId"`
-	RunID          string `json:"runId,omitempty"`
-	SessionID      string `json:"sessionId,omitempty"`
-	Medium         string `json:"medium,omitempty"`
-	EpisodeID      string `json:"episodeId,omitempty"`
-	Minutes        *int   `json:"minutes,omitempty"`
-	PlayedOn       string `json:"playedOn,omitempty"`
-	Emulator       string `json:"emulator,omitempty"`
-	MilestoneID    string `json:"milestoneId,omitempty"`
-	Label          string `json:"label,omitempty"`
-	ProviderGameID string `json:"providerGameId,omitempty"`
-	AchievementID  string `json:"achievementId,omitempty"`
-	Mode           string `json:"mode,omitempty"`
+	Kind           string   `json:"kind"`
+	TitleID        string   `json:"titleId"`
+	RunID          string   `json:"runId,omitempty"`
+	SessionID      string   `json:"sessionId,omitempty"`
+	Medium         string   `json:"medium,omitempty"`
+	EpisodeIDs     []string `json:"episodeIds,omitempty"`
+	EpisodeID      string   `json:"episodeId,omitempty"`
+	Minutes        *int     `json:"minutes,omitempty"`
+	PlayedOn       string   `json:"playedOn,omitempty"`
+	Emulator       string   `json:"emulator,omitempty"`
+	MilestoneID    string   `json:"milestoneId,omitempty"`
+	Label          string   `json:"label,omitempty"`
+	ProviderGameID string   `json:"providerGameId,omitempty"`
+	AchievementID  string   `json:"achievementId,omitempty"`
+	Mode           string   `json:"mode,omitempty"`
 }
 
 type ProgressCommand struct {

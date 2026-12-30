@@ -1,0 +1,29 @@
+.choices {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.choices button {
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: 16px;
+  color: var(--muted);
+}
+.choices button:hover { color: var(--orchid); background: var(--surface); }
+.choices button[aria-pressed="true"] {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px #8b6a99;
+  color: var(--copper);
+}
+.empty { text-align: center; color: var(--muted); padding: 26px 0; }
+.empty button { display: block; margin: 6px auto; min-height: 44px; color: var(--copper); }
+.meta { display: grid; text-align: right; flex-shrink: 0; }
+.meta > span { text-transform: capitalize; color: var(--orchid); }
+button.options.options { width: 44px; height: 44px; flex-shrink: 0; }
+@media (max-width: 460px) {
+  .choices { display: grid; grid-template-columns: 1fr 1fr; }
+  .choices button { min-height: 44px; }
+}

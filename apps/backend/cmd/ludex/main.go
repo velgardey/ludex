@@ -79,7 +79,7 @@ func run() error {
 		}
 		return db.Migrate(ctx, pool)
 	}
-	cat := catalog.New(catalog.Config{TMDBKey: os.Getenv("TMDB_API_KEY"), TMDBToken: os.Getenv("TMDB_READ_ACCESS_TOKEN"), TwitchClientID: os.Getenv("TWITCH_CLIENT_ID"), TwitchSecret: os.Getenv("TWITCH_CLIENT_SECRET")})
+	cat := catalog.New(catalog.Config{OMDBKey: os.Getenv("OMDB_API_KEY"), TMDBKey: os.Getenv("TMDB_API_KEY"), TMDBToken: os.Getenv("TMDB_READ_ACCESS_TOKEN"), TwitchClientID: os.Getenv("TWITCH_CLIENT_ID"), TwitchSecret: os.Getenv("TWITCH_CLIENT_SECRET")})
 	cursorKey, err := hex.DecodeString(os.Getenv("LUDEX_CURSOR_SIGNING_KEY"))
 	if err != nil || (len(cursorKey) != 0 && len(cursorKey) != 32) {
 		return fmt.Errorf("LUDEX_CURSOR_SIGNING_KEY must contain 32 hex-encoded bytes")
@@ -87,26 +87,23 @@ func run() error {
 	if command == "serve" && len(cursorKey) == 0 && os.Getenv("LUDEX_ENV") == "production" {
 		slog.Warn("Set LUDEX_CURSOR_SIGNING_KEY to preserve feed pagination across replicas and restarts")
 	}
-	app := core.New(pool, core.Config{CursorSigningKey: cursorKey, Env: platform.Env("LUDEX_ENV", "development"), InviteCode: os.Getenv("LUDEX_LOCAL_INVITE"), MaxAccounts: 100, GoogleWebClientID: os.Getenv("GOOGLE_WEB_CLIENT_ID"), GoogleWebClientSecret: os.Getenv("GOOGLE_WEB_CLIENT_SECRET"), GoogleAndroidClientID: os.Getenv("GOOGLE_ANDROID_CLIENT_ID"), RedirectURI: platform.Env("GOOGLE_REDIRECT_URI", "http://localhost:4000/api/auth/google/callback"), WebOrigin: platform.Env("LUDEX_WEB_ORIGIN", "http://localhost:3001"), AllowedOrigins: strings.Split(platform.Env("LUDEX_CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ","), ModeratorEmails: strings.Split(os.Getenv("LUDEX_MODERATOR_EMAILS"), ","), CatalogBrowse: cat.Browse, CatalogSearch: func(ctx context.Context, text, media, region string) ([]core.CatalogHit, error) {
-		hits, e := cat.Search(ctx, text, media, region)
-		if e != nil {
-			return nil, e
-		}
-		out := []core.CatalogHit{}
-		for _, h := range hits {
-			b, _ := json.Marshal(h)
-			var v core.CatalogHit
-			json.Unmarshal(b, &v)
-			out = append(out, v)
-		}
-		return out, nil
-	}, CatalogGet: func(ctx context.Context, id string) (core.CatalogHit, error) {
-		h, e := cat.Title(ctx, id)
-		var v core.CatalogHit
-		b, _ := json.Marshal(h)
-		json.Unmarshal(b, &v)
-		return v, e
-	}})
+	origins := strings.Split(platform.Env("LUDEX_CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ",")
+	app := core.New(pool, core.Config{
+		CursorSigningKey:      cursorKey,
+		Env:                   platform.Env("LUDEX_ENV", "development"),
+		InviteCode:            os.Getenv("LUDEX_LOCAL_INVITE"),
+		MaxAccounts:           100,
+		GoogleWebClientID:     os.Getenv("GOOGLE_WEB_CLIENT_ID"),
+		GoogleWebClientSecret: os.Getenv("GOOGLE_WEB_CLIENT_SECRET"),
+		GoogleAndroidClientID: os.Getenv("GOOGLE_ANDROID_CLIENT_ID"),
+		RedirectURI:           platform.Env("GOOGLE_REDIRECT_URI", "http://localhost:4000/api/auth/google/callback"),
+		WebOrigin:             platform.Env("LUDEX_WEB_ORIGIN", "http://localhost:3001"),
+		AllowedOrigins:        origins,
+		ModeratorEmails:       strings.Split(os.Getenv("LUDEX_MODERATOR_EMAILS"), ","),
+		CatalogBrowse:         cat.Browse,
+		CatalogSearch:         cat.Search,
+		CatalogGet:            cat.Title,
+	})
 	aiConfig := azureConfig()
 	aiConfig.CloudConsent = func(ctx context.Context, user string) (bool, error) {
 		var allowed bool
@@ -171,7 +168,7 @@ func run() error {
 		return fmt.Errorf("command must be serve, migrate or work")
 	}
 	router := productRouter(app, ai, conn, plan)
-	server := &http.Server{Addr: platform.Env("LUDEX_HOST", "127.0.0.1") + ":" + platform.Env("PORT", "4000"), Handler: platform.Protect(router, strings.Split(platform.Env("LUDEX_CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ",")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	server := &http.Server{Addr: platform.Env("LUDEX_HOST", "127.0.0.1") + ":" + platform.Env("PORT", "4000"), Handler: platform.Protect(router, origins), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	if dir := os.Getenv("LUDEX_WEB_DIR"); dir != "" {
 		site := os.DirFS(dir)
 		if _, err := fs.Stat(site, "index.html"); err != nil {

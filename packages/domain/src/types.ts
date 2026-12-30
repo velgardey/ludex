@@ -190,6 +190,15 @@ export type BrowsePage = {
   hasMore: boolean;
 };
 export type CatalogHit = {
+  tagline?: string;
+  originalTitle?: string;
+  writers?: string[];
+  studios?: string[];
+  countries?: string[];
+  budget?: number;
+  revenue?: number;
+  certification?: string;
+  awards?: string;
   releaseDate?: string;
   runtimeMinutes?: number;
   directors?: string[];

@@ -1,0 +1,15 @@
+.friends { margin-block: 22px; }
+.friends header, .friends button, .friends button > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.friends header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
+.friends header h3 { font-size: 18px; color: var(--orchid); }
+.friends header span { color: var(--muted); font-size: 13px; }
+.friends ul { padding: 0; margin: 0; }
+.friends button { width: 100%; text-align: left; min-height: 50px; border-top: 1px solid var(--line); font-size: 14px; padding-block: 8px; }
+.friends strong { flex: 1; overflow-wrap: anywhere; font-weight: 550; }
+.friends button > span:last-child { color: var(--copper); font-variant-numeric: tabular-nums; gap: 6px; }
+
+.friends button:hover strong { color: var(--copper); text-decoration: underline; text-underline-offset: 4px; }

@@ -12,15 +12,20 @@ import {
   Star,
   X,
 } from "@phosphor-icons/react";
-import type { CatalogHit, LudexClient, LibraryItem } from "@ludex/client";
+import { genreId, ratingLabel } from "@ludex/domain";
+import { platforms } from "../browse";
+import { GameAchievements } from "./GameAchievements";
+import { FriendRatings } from "./FriendRatings";
+import type {
+  User,
+  BrowseQuery,
+  CatalogHit,
+  LudexClient,
+  LibraryItem,
+} from "@ludex/client";
 import { Artwork, ArtworkEnabled } from "./Primitives";
 import s from "./TitleDetails.module.css";
 
-export type Credit = {
-  role: "actor" | "director" | "creator";
-  name: string;
-  media: "movie" | "show";
-};
 type Props = {
   summary: CatalogHit;
   client: LudexClient;
@@ -28,12 +33,21 @@ type Props = {
   item?: LibraryItem;
   onClose: () => void;
   onResume: () => void;
-  onCredit: (person: Credit) => void;
+  viewerId?: string;
+  onProfile: (user: User) => void;
+  onAchievementsChanged?: () => Promise<void>;
+  onBrowse: (query: BrowseQuery) => void;
   onLog: (t: CatalogHit) => void;
   onReview: (t: CatalogHit) => void;
   onTalk: (t: CatalogHit) => void;
   onSave: (t: CatalogHit) => void;
 };
+
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
 
 function External({
   url,
@@ -44,7 +58,7 @@ function External({
 }) {
   if (
     !url ||
-    !/^https:\/\/(?:[a-z0-9-]+\.)*(?:themoviedb\.org|imdb\.com|igdb\.com|youtube\.com|youtu\.be)\//i.test(
+    !/^https:\/\/(?:[a-z0-9-]+\.)*(?:rottentomatoes\.com|metacritic\.com|themoviedb\.org|imdb\.com|igdb\.com|youtube\.com|youtu\.be)\//i.test(
       url,
     )
   )
@@ -179,7 +193,10 @@ export function TitleDetails({
   onReview,
   onSave,
   onResume,
-  onCredit,
+  onBrowse,
+  viewerId,
+  onProfile,
+  onAchievementsChanged,
 }: Props) {
   const art = useContext(ArtworkEnabled);
   // Direct title links and hydrated library items already include the detail payload.
@@ -228,8 +245,22 @@ export function TitleDetails({
           },
         ]
       : [];
+  const year = t.year || Number(t.releaseDate?.slice(0, 4));
+  const query = encodeURIComponent(t.title);
+  const imdb = /^tt\d+$/.test(t.providerIds.imdb ?? "")
+    ? `https://www.imdb.com/title/${t.providerIds.imdb}/`
+    : undefined;
+  const tmdb = t.providerIds.tmdb
+    ? `https://www.themoviedb.org/${media === "show" ? "tv" : "movie"}/${t.providerIds.tmdb}`
+    : undefined;
+  const sources: Record<string, string | undefined> = {
+    IMDb: imdb,
+    TMDB: tmdb,
+    "Rotten Tomatoes": `https://www.rottentomatoes.com/search?search=${query}`,
+    Metacritic: `https://www.metacritic.com/search/${query}/`,
+  };
   const facts = [
-    formatDate(t),
+    t.certification,
     t.status,
     t.runtimeMinutes && `${t.runtimeMinutes} min`,
     t.seasonCount && `${t.seasonCount} season${t.seasonCount === 1 ? "" : "s"}`,
@@ -241,8 +272,8 @@ export function TitleDetails({
         t.originalLanguage,
       ),
   ];
-  const credit = (name: string, role: Credit["role"]) => {
-    if (media !== "game") onCredit({ name, role, media });
+  const credit = (name: string, role: "actor" | "director" | "creator") => {
+    if (media !== "game") onBrowse({ media, [role]: name });
   };
   return (
     <Dialog.Root
@@ -269,12 +300,33 @@ export function TitleDetails({
                 <span className={s.kind}>{kind}</span>
                 <Dialog.Title>{t.title}</Dialog.Title>
                 <Dialog.Description>
-                  {facts.filter(Boolean).join(" · ") || kind}
+                  {!!year && (
+                    <button
+                      className={s.year}
+                      onClick={() =>
+                        onBrowse({ media, yearFrom: year, yearTo: year })
+                      }
+                    >
+                      {formatDate(t)}
+                    </button>
+                  )}
+                  {year && facts.some(Boolean) ? " · " : null}
+                  {facts.filter(Boolean).join(" · ")}
                 </Dialog.Description>
                 <div className={s.tags}>
-                  {t.genres?.map((g) => (
-                    <span key={g}>{g}</span>
-                  ))}
+                  {t.genres?.map((name) => {
+                    const id = genreId(media, name);
+                    return id ? (
+                      <button
+                        key={name}
+                        onClick={() => onBrowse({ media, genre: [id] })}
+                      >
+                        {name} <ArrowUpRight aria-hidden />
+                      </button>
+                    ) : (
+                      <span key={name}>{name}</span>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -333,30 +385,61 @@ export function TitleDetails({
               </p>
             )}
             <div className={s.ratings}>
-              {ratings.map((r) => (
-                <span key={r.source}>
-                  {r.source} <Star weight="fill" />{" "}
-                  <strong>{r.rating.toFixed(1)}</strong>/10{" "}
-                  {r.count ? (
-                    <small>({r.count.toLocaleString("en")})</small>
-                  ) : null}
-                </span>
-              ))}
-              {/^tt\d+$/.test(t.providerIds.imdb ?? "") && (
-                <External
-                  url={`https://www.imdb.com/title/${t.providerIds.imdb}/`}
-                >
-                  IMDb
-                </External>
+              {ratings.map((r) => {
+                const url = media === "game" ? t.igdbUrl : sources[r.source];
+                const score = (
+                  <>
+                    {r.source} <Star weight="fill" aria-hidden />
+                    <strong>{ratingLabel(r.source, r.rating)}</strong>
+                    {r.count ? (
+                      <small>({r.count.toLocaleString("en")})</small>
+                    ) : null}
+                  </>
+                );
+                return (
+                  <span key={r.source}>
+                    {url ? <External url={url}>{score}</External> : score}
+                  </span>
+                );
+              })}
+              {!ratings.some((r) => r.source === "IMDb") && (
+                <External url={imdb}>IMDb</External>
               )}
-              <External url={t.igdbUrl}>IGDB</External>
+              {tmdb && (
+                <External url={tmdb + "/reviews"}>TMDB reviews</External>
+              )}
+              {!ratings.length && <External url={t.igdbUrl}>IGDB</External>}
             </div>
+            {viewerId && (
+              <FriendRatings
+                key={viewerId + t.id}
+                titleId={t.id}
+                client={client}
+                onProfile={onProfile}
+              />
+            )}
+            {t.tagline && <p className={s.tagline}>{t.tagline}</p>}
             {t.synopsis && <p className={s.synopsis}>{t.synopsis}</p>}
             <dl className={s.credits}>
               {(
                 [
                   ["Directed by", t.directors, "director"],
                   ["Created by", t.creators, "creator"],
+                  ["Written by", t.writers],
+                  [
+                    "Original title",
+                    t.originalTitle && t.originalTitle !== t.title
+                      ? [t.originalTitle]
+                      : undefined,
+                  ],
+                  ["Country", t.countries],
+                  ["Studios", t.studios],
+                  ["Budget", t.budget ? [usd.format(t.budget)] : undefined],
+                  [
+                    "Box office",
+                    t.revenue ? [usd.format(t.revenue)] : undefined,
+                  ],
+                  ["Awards", t.awards ? [t.awards] : undefined],
                   ["Developer", t.developers],
                   ["Publisher", t.publishers],
                 ] as const
@@ -392,14 +475,35 @@ export function TitleDetails({
             </div>
             {media === "game" ? (
               <section>
+                {onAchievementsChanged && (
+                  <GameAchievements
+                    key={t.id}
+                    title={t}
+                    item={item}
+                    client={client}
+                    onRefresh={onAchievementsChanged}
+                  />
+                )}
                 <h3>Play on</h3>
                 <div className={s.tags}>
                   {(t.platforms?.length
                     ? t.platforms
                     : [t.platform || "Platforms not listed"]
-                  ).map((p) => (
-                    <span key={p}>{p}</span>
-                  ))}
+                  ).map((name) => {
+                    const label =
+                      name === "PC (Microsoft Windows)" ? "PC" : name;
+                    const id = platforms[label as keyof typeof platforms];
+                    return id ? (
+                      <button
+                        key={name}
+                        onClick={() => onBrowse({ media, platform: [id] })}
+                      >
+                        {label} <ArrowUpRight aria-hidden />
+                      </button>
+                    ) : (
+                      <span key={name}>{label}</span>
+                    );
+                  })}
                 </div>
               </section>
             ) : (

@@ -34,6 +34,7 @@ const api =
   (Platform.OS === "android"
     ? "http://10.0.2.2:4000/api"
     : "http://localhost:4000/api");
+type FeedFilter = "following" | "friends";
 const emptyFeed: ActivityPage = { items: [], etag: "" };
 type Context = {
   client: LudexClient;
@@ -44,6 +45,9 @@ type Context = {
   catalog: CatalogHit[];
   library: LibraryItem[];
   feed: ActivityPage;
+  feedFilter: FeedFilter;
+  selectFeed: (filter: FeedFilter) => void;
+  changingFeed: boolean;
   showcase: Showcase | null;
   store: OwnerStore | null;
   pending: Pending[];
@@ -86,6 +90,9 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [catalog, setCatalog] = useState<CatalogHit[]>([]);
   const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>("following");
+  const [changingFeed, setChangingFeed] = useState(false);
+  const currentFeed = useRef({ filter: "following" as FeedFilter });
   const [feed, setFeed] = useState(emptyFeed);
   const [newFeed, setNewFeed] = useState<ActivityPage | null>(null);
   const [showcase, setShowcase] = useState<Showcase | null>(null);
@@ -115,6 +122,9 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     setPreview(null);
     setCatalog([]);
     setLibrary([]);
+    currentFeed.current = { filter: "following" };
+    setFeedFilter("following");
+    setChangingFeed(false);
     setFeed(emptyFeed);
     setNewFeed(null);
     setShowcase(null);
@@ -173,11 +183,12 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     async (replace = false) => {
       if (!session || !store || identity.current !== session) return;
       const owner = session.user.id;
+      const requestedFeed = currentFeed.current;
       try {
         const [titles, items, page, profile, prefs] = await Promise.all([
           client.searchCatalog({ region: String(settings.region ?? "US") }),
           client.readLibrary(),
-          client.readFeed({ limit: 20, filter: "following" }),
+          client.readFeed({ limit: 20, filter: requestedFeed.filter }),
           client.readShowcase(owner),
           client.getSettings(),
         ]);
@@ -206,6 +217,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
           store.cache("showcase", profile),
         ]);
         if (identity.current !== session) return;
+        if (requestedFeed !== currentFeed.current) return;
         if (replace || !feedRef.current.items.length) {
           setFeed(page);
           setNewFeed(null);
@@ -408,6 +420,28 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     catalog,
     library,
     feed,
+    feedFilter,
+    changingFeed,
+    selectFeed: async (filter) => {
+      if (!session || session !== identity.current || filter === currentFeed.current.filter) return;
+      const request = { filter };
+      currentFeed.current = request;
+      setFeedFilter(filter);
+      setChangingFeed(true);
+      setFeed(emptyFeed);
+      setNewFeed(null);
+      try {
+        const page = await client.readFeed({ limit: 20, filter });
+        if (request !== currentFeed.current || session !== identity.current) return;
+        setError(null);
+        setFeed(page);
+      } catch {
+        if (request === currentFeed.current && session === identity.current)
+          setError("Couldn’t load this feed.");
+      } finally {
+        if (request === currentFeed.current && session === identity.current) setChangingFeed(false);
+      }
+    },
     showcase,
     store,
     pending,

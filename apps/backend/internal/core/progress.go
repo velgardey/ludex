@@ -235,7 +235,7 @@ func validateProgress(command ProgressCommand, title CatalogHit) error {
 		return badRequest("title-mismatch")
 	}
 	types := map[string]string{
-		"movie-viewed": "movie", "episode-watched": "show", "episode-skipped": "show",
+		"movie-viewed": "movie", "episode-watched": "show", "episode-skipped": "show", "episodes-through": "show",
 		"game-session": "game", "milestone": "game", "story-completed": "game", "achievement": "game",
 	}
 	if media, ok := types[command.Change.Kind]; ok && media != title.Media {
@@ -246,6 +246,17 @@ func validateProgress(command ProgressCommand, title CatalogHit) error {
 	}
 	if command.Change.Medium != "" && command.Change.Medium != title.Media {
 		return badRequest("media-mismatch")
+	}
+	if command.Change.Kind == "episodes-through" {
+		ids := command.Change.EpisodeIDs
+		if len(ids) == 0 || len(ids) > len(title.Episodes) || command.Audience.Kind != "private" {
+			return badRequest("invalid-episode-range")
+		}
+		for i, id := range ids {
+			if id == "" || title.Episodes[i].ID != id {
+				return badRequest("invalid-episode-range")
+			}
+		}
 	}
 	if command.Change.Kind == "episode-watched" || command.Change.Kind == "episode-skipped" {
 		found := false
@@ -356,6 +367,13 @@ func applyChangeTx(ctx context.Context, tx pgx.Tx, userID string, command Progre
 		if err != nil {
 			return fmt.Errorf("record movie progress: %w", err)
 		}
+	case "episodes-through":
+		if _, err := tx.Exec(ctx, `INSERT INTO run_episode_progress(user_id,title_id,run_id,episode_id,status)
+ SELECT $1,$2,$3,episode,'watched' FROM unnest($4::text[]) AS episode
+ ON CONFLICT(user_id,title_id,run_id,episode_id) DO UPDATE SET status='watched'`, userID, command.TitleID, change.RunID, change.EpisodeIDs); err != nil {
+			return fmt.Errorf("record episode range: %w", err)
+		}
+		state = "active"
 	case "episode-watched", "episode-skipped":
 		status := "watched"
 		if change.Kind == "episode-skipped" {

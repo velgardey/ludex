@@ -10,6 +10,7 @@ All routes use `/api`; `/api/v1` is a compatibility alias. Private routes accept
 | Identity | POST `/auth/google/start` form, GET `/auth/google/callback`, POST `/auth/google/native/start`, `/auth/google/native/exchange`, GET `/auth/me`, POST `/auth/logout`; development-only signup/login |
 | Journal | GET `/library`, POST `/library/edit`, `/progress`, `/progress/correct` |
 | Social | GET `/feed`, `/activity`, `/social/users`, `/social/status`; POST `/social/follow`, `/social/friendship`, `/social/block`, `/social/react`, `/social/report` |
+| Friend ratings | Signed-in GET `/social/friend-ratings?titleId=` returns each accepted friend’s latest visible published rating and public profile. Feed audience, block, retraction and spoiler rules apply. |
 | Reviews/discussion | review draft/publish/edit routes; `/social/reply`, `/social/replies`, `/social/reply/edit` |
 | Curation | GET/POST `/showcase`, `/collection`; GET `/collections` |
 | Preferences/data | GET/POST `/account/settings`, POST `/account/export`, GET `/account/download?id=`, POST `/account/delete` |

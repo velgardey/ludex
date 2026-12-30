@@ -52,6 +52,8 @@ For the first setup, both URLs can use the dedicated database owner. To restrict
 1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), open the **Web application** client. Add the exact origin under **Authorized JavaScript origins** and `https://YOUR-SERVICE.onrender.com/api/auth/google/callback` under **Authorized redirect URIs**. Keep localhost entries for development if needed. Save. Under **Audience**, add your testers while the OAuth app is testing. Use the active web secret and disable unused old secrets after verifying the new one.
 2. In [Twitch Developers](https://dev.twitch.tv/console/apps), open the **confidential** game database application, generate a new secret for the exposed credential, and update every deployment using it. Pair that secret with the same application's Client ID. IGDB uses server credentials. The public client is unnecessary.
 3. Use the **TMDB API Read Access Token** from [TMDB](https://www.themoviedb.org/settings/api) without the Bearer prefix. An IMDb login or token cannot replace it. Review provider attribution and usage terms before public launch.
+
+   For extra ratings, add `OMDB_API_KEY` to the Render web service under **Environment**. Use an active [OMDb key](https://www.omdbapi.com/apikey.aspx). Save and deploy. Open a film to check the scores. OMDb does not supply every score for every title.
 4. Generate two separate persistent keys with `openssl rand -hex 32` twice, then an invite with `openssl rand -hex 16`. Save them in a password manager. Keep token encryption keys stable across releases.
 
 ## 4. Deploy the web service

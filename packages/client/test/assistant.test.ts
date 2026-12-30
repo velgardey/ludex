@@ -57,9 +57,11 @@ test("action confirmation and rejection use explicit POST routes with encoded ID
   });
 
   await client.confirmAction("save/collection");
+  await client.confirmAction("show", 8.5);
   await client.rejectAction("save/collection");
   assert.deepEqual(calls, [
     ["/assistant/actions/save%2Fcollection/confirm", undefined, "POST"],
+    ["/assistant/actions/show/confirm", { rating: 8.5 }, "POST"],
     ["/assistant/actions/save%2Fcollection/reject", undefined, "POST"],
   ]);
 });

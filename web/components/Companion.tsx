@@ -223,6 +223,7 @@ export function Companion({
   async function decide(
     action: AssistantAction,
     decision: "confirm" | "reject",
+    rating?: number,
   ) {
     if (busy || authExpired) return;
     setBusyAction(action.id);
@@ -232,7 +233,7 @@ export function Companion({
     try {
       const result =
         decision === "confirm"
-          ? await assistant.confirmAction(action.id)
+          ? await assistant.confirmAction(action.id, rating)
           : await assistant.rejectAction(action.id);
       const resultStatus = objectValue(result)?.status;
       if (
@@ -511,10 +512,11 @@ function Message({
   busy,
 }: {
   message: AssistantMessage;
-  onDecide: (action: AssistantAction, decision: "confirm" | "reject") => void;
+  onDecide: (action: AssistantAction, decision: "confirm" | "reject", rating?: number) => void;
   onTitle: (titleId: string) => void;
   busy: boolean;
 }) {
+  const [score, setScore] = useState("");
   const user = message.role === "user";
   const citations = Array.isArray(message.citations) ? message.citations : [];
   const actions = Array.isArray(message.actions) ? message.actions : [];
@@ -594,12 +596,23 @@ function Message({
               <p className={styles.settled}>
                 Nothing changes until you confirm.
               </p>
+              {action.acceptsRating ? (
+                <label className={styles.actionRating}>
+                  Optional rating
+                  <select value={score} disabled={busy} onChange={(event) => setScore(event.target.value)}>
+                    <option value="">Skip rating</option>
+                    {Array.from({ length: 20 }, (_, index) => (20 - index) / 2).map((value) => (
+                      <option key={value} value={value}>{value} / 10</option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <div className={styles.actionButtons}>
                 <button
                   type="button"
                   className={styles.confirm}
                   disabled={busy}
-                  onClick={() => onDecide(action, "confirm")}
+                  onClick={() => onDecide(action, "confirm", action.acceptsRating && score ? Number(score) : undefined)}
                 >
                   <Check size={13} aria-hidden="true" /> Confirm
                 </button>

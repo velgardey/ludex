@@ -17,6 +17,9 @@ import { useLudex } from "../../state";
 export function SessionSpread({ activity }: { activity: Activity }) {
   const { client, session, preview, setNotice, refresh } = useLudex();
   const a = activity;
+  const [reacting, setReacting] = React.useState(false);
+  const likes = a.reactionCount === 1 ? "1 like" : `${a.reactionCount} likes`;
+  const replies = a.replyCount === 1 ? "1 reply" : `${a.replyCount} replies`;
   const date = new Date(a.publishedAt).toLocaleDateString("en", {
     month: "short",
     day: "numeric",
@@ -96,28 +99,33 @@ export function SessionSpread({ activity }: { activity: Activity }) {
 
       <View style={cardStyles.actions}>
         <Button
-          accessibilityLabel={`${a.likedByViewer ? "Unlike" : "Like"} ${a.title.title}, ${a.reactionCount} likes`}
+          accessibilityLabel={`${a.likedByViewer ? "Unlike" : "Like"} ${a.title.title}, ${likes}`}
+          disabled={reacting}
+          accessibilityState={{ selected: a.likedByViewer }}
           icon={a.likedByViewer ? "heart" : "heart-outline"}
           compact
           contentStyle={{ minHeight: 48 }}
-          textColor={colors.pearl}
+          textColor={a.likedByViewer ? colors.coral : colors.pearl}
           onPress={async () => {
             if (!session || preview) {
               setNotice("Sign in to like a post");
               return;
             }
             try {
+              setReacting(true);
               await client.react(a.id, !a.likedByViewer);
               await refresh(true);
             } catch (e) {
               setNotice(String(e));
+            } finally {
+              setReacting(false);
             }
           }}
         >
-          {a.reactionCount} likes
+          {a.reactionCount ? likes : "Like"}
         </Button>
         <Button
-          accessibilityLabel={`Open conversation about ${a.title.title}, ${a.replyCount} replies`}
+          accessibilityLabel={`Open conversation about ${a.title.title}, ${replies}`}
           icon="comment-outline"
           compact
           contentStyle={{ minHeight: 48 }}
@@ -126,7 +134,7 @@ export function SessionSpread({ activity }: { activity: Activity }) {
             router.push({ pathname: "/activity", params: { id: a.id } })
           }
         >
-          {a.replyCount} replies
+          {a.replyCount ? replies : "Reply"}
         </Button>
       </View>
     </View>

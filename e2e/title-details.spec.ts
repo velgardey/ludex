@@ -7,7 +7,7 @@ test("a film opens into a spoiler-safe detail view with regional listings and cl
   await page.route("**/api/catalog/search**", route=>route.fulfill({json:[]}));
   await page.route("**/api/catalog/browse?**", route=>route.fulfill({json:{hits:[film],page:1,hasMore:false}}));
   await page.route("**/api/catalog/title?**", route=>route.fulfill({json:{
-    ...film, directors:["River Reed"], releaseDate:"2024-01-05", runtimeMinutes:108,
+    ...film, genres:["Drama"], directors:["River Reed"], releaseDate:"2024-01-05", runtimeMinutes:108,
     trailers:[{name:"Trailer",url:"https://www.youtube.com/watch?v=abcdefghijk"}],
     cast:[{name:"Lena Green",character:"Lea"}],
     reviews:[{author:"Riley",text:"The final shot."}],
@@ -39,6 +39,9 @@ test("a film opens into a spoiler-safe detail view with regional listings and cl
   await panel.getByRole("button",{name:"Play trailer"}).click();
   await expect(panel.locator("iframe")).toHaveAttribute("src",/youtube-nocookie\.com\/embed\/abcdefghijk/);
   expect(await panel.evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true);
+  await panel.getByRole("button",{name:"Drama"}).click();
+  await expect(page.getByRole("button",{name:"Drama",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"North Sea"}).click();
   await panel.getByRole("button",{name:"Browse Lena Green titles"}).click();
   await expect(page.getByText(/Actor · Lena Green/)).toBeVisible();
 });

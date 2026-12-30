@@ -102,6 +102,7 @@ const messageQuery = `
 				'id', p.id::text,
 				'label', p.label,
 				'summary', p.summary,
+                'acceptsRating', p.payload->'change'->>'kind' = 'episodes-through',
 				'status', CASE WHEN p.status = 'confirming' THEN 'pending' WHEN p.status = 'expired' THEN 'rejected' ELSE p.status END
 			) ORDER BY p.created_at)
 			FROM assistant_action_proposals p WHERE p.message_id = m.id
@@ -307,7 +308,7 @@ func (s serviceStore) completeRequest(ctx context.Context, conversationID, reque
 	message.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	message.Actions = []Action{}
 	for _, proposal := range proposals {
-		message.Actions = append(message.Actions, Action{ID: proposal.ID, Label: proposal.Label, Summary: proposal.Summary, Status: "pending"})
+		message.Actions = append(message.Actions, Action{AcceptsRating: proposal.AcceptsRating, ID: proposal.ID, Label: proposal.Label, Summary: proposal.Summary, Status: "pending"})
 	}
 	if message.Actions == nil {
 		message.Actions = []Action{}
