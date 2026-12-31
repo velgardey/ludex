@@ -1,4 +1,5 @@
 "use client";
+import { posterMotion } from "./posterMotion";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -90,6 +91,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     [chat, setChat] = useState<{title: CatalogHit; owner: string} | null>(null),
     [connections, setConnections] = useState(false),
     [settings, setSettings] = useState<Record<string, unknown>>({}),
+    [planId, setPlanId] = useState<string>(),
     [notifications, setNotifications] = useState(false),
     [inbox, setInbox] = useState<
       {
@@ -100,6 +102,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       }[]
     >([]),
     [inboxError, setInboxError] = useState(""),
+    [inboxOwner, setInboxOwner] = useState<string>(),
     [reviewTitle, setReviewTitle] = useState<CatalogHit | null>(null),
     [undo, setUndo] = useState<{
       title: CatalogHit;
@@ -139,12 +142,16 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       .request<typeof inbox>("/notifications")
       .then((v) => {
         if (active) {
+          setInboxOwner(session.user.id);
           setInbox(v);
           setInboxError("");
         }
       })
       .catch((e) => {
-        if (active) setInboxError(e.message);
+        if (active) {
+          setInboxOwner(session.user.id);
+          setInboxError(e.message);
+        }
       });
     return () => {
       active = false;
@@ -180,6 +187,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     const back = () => {
       const name = window.location.pathname.split("/")[1] || "feed";
       setPage(name as Page);
+      setPlanId(new URLSearchParams(window.location.search).get("planId") ?? undefined);
       setProfileUser(null);
       setProfileShowcase(null);
     };
@@ -190,6 +198,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     if (!data.ready) return;
     let active = true;
     const q = new URLSearchParams(window.location.search);
+    if (initialPage === "plan" && q.has("planId")) queueMicrotask(() => { if (active) setPlanId(q.get("planId")!); });
     if (initialPage === "title" && q.get("id"))
       client
         .getTitle(q.get("id")!)
@@ -264,7 +273,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       );
     }
   };
-  const go = (next: Page) => {
+  const go = (next: Page, selectedPlan?: string) => {
+    setPlanId(selectedPlan);
     if (next !== "browse") setBrowseQuery(undefined);
     scrollPositions.current[page] = window.scrollY;
     setPage(next);
@@ -276,7 +286,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     setSearchError("");
     setProfileUser(null);
     setProfileShowcase(null);
-    window.history.pushState(null, "", next === "feed" ? "/" : `/${next}/`);
+    window.history.pushState(null, "", next === "feed" ? "/" : `/${next}/` + (selectedPlan ? "?planId="+encodeURIComponent(selectedPlan) : ""));
     requestAnimationFrame(() =>
       window.scrollTo({
         top: scrollPositions.current[next] ?? 0,
@@ -356,18 +366,20 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             : `Following ${u.displayName}`,
         ),
     );
-  const showDiscussion = (a: Activity) => {
-    setDiscussion(a);
+  const threadRequest = useRef({ sequence: 0 });
+  useEffect(() => {
+    const counter = threadRequest.current;
+    const request = ++counter.sequence;
+    if (!discussion) return;
+    client.readReplies(discussion.id).then(
+      value => { if (request === counter.sequence) setReplies(value); },
+      () => { if (request === counter.sequence) setReplies([]); },
+    );
+    return () => { counter.sequence++; };
+  }, [client, discussion]);
+  const showDiscussion = (activity: Activity) => {
     setReplies([]);
-    const owner = accountToken.current;
-    client
-      .readReplies(a.id)
-      .then((value) => {
-        if (owner === accountToken.current) setReplies(value);
-      })
-      .catch(() => {
-        if (owner === accountToken.current) setReplies([]);
-      });
+    setDiscussion(activity);
   };
   function updateSearch(query: string, format: string) {
     if (query === search && format === media) return;
@@ -479,6 +491,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         <div className="sidebar-bottom">
           <button
             className="account-button"
+            aria-label={session ? "Account settings" : undefined}
             onClick={() => (session ? go("settings") : setAuth(true))}
           >
             <Avatar
@@ -526,7 +539,10 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             <button
               className="icon-button notification-trigger"
               aria-label="Notifications"
-              onClick={() => setNotifications(true)}
+              onClick={() => {
+                setInboxOwner(undefined);
+                setNotifications(true);
+              }}
             >
               <Bell size={20} />
             </button>
@@ -636,6 +652,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   </button>
                 )}
                 <Feed
+                  mode={data.mode} setMode={data.setMode}
                   items={feed}
                   people={people}
                   onTitle={openTitle}
@@ -655,14 +672,18 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   onDiscuss={showDiscussion}
                   onMenu={setMenuActivity}
                 />
+                {data.cursor && <button className="button secondary" disabled={data.paging} onClick={()=>void data.loadOlder()}>{data.paging?"Loading…":"Older posts"}</button>}
                 </>}
               </>
             )}
             {page === "browse" && (
-              <Browse key={JSON.stringify(browseQuery)} initialQuery={browseQuery} client={client} catalog={catalog} library={library} onTitle={openTitle} />
+              <Browse owner={session?.user.id} key={JSON.stringify([session?.user.id,browseQuery])} initialQuery={browseQuery} client={client} catalog={catalog} library={library} onTitle={openTitle} />
             )}
             {page === "library" && (
               <Library
+                owner={session?.user.id}
+                key={session?.user.id ?? "guest"}
+                client={client}
                 onAsk={askCompanion}
                 catalog={catalog}
                 items={library}
@@ -761,6 +782,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   {filteredCatalog.map((t) => (
                     <button
                       className="discover-title"
+                      {...posterMotion}
                       onClick={() => openTitle(t)}
                       key={t.id}
                     >
@@ -1024,6 +1046,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             )}
             {page === "plan" && (
               <Plans
+                initialPlanId={planId}
+                milestones={library.flatMap(item=>Array.from(new Set(item.runs.flatMap(run=>run.milestoneIds)),id=>({gameId:item.titleId,id,label:id})))}
+                invitees={people.filter(u=>u.id!==session?.user.id).map(u=>({id:u.id,name:u.displayName}))}
                 client={client}
                 signedIn={Boolean(session)}
                 sessionKey={session?.user.id ?? null}
@@ -1043,10 +1068,6 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             <footer className="journal-footer">
               <span>ludex</span>
               <p>Your film, series and game journal.</p>
-              <small>
-                Private beta ·{" "}
-                <Link href="/privacy/">Privacy</Link>
-              </small>
             </footer>
           </main>
           {page !== "profile" && page !== "browse" && (
@@ -1139,14 +1160,6 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   Find a title <ArrowUpRight size={14} />
                 </button>
               </div>
-              <div className="rail-links">
-                <button onClick={() => go("settings")}>
-                  Privacy & settings
-                </button>
-                <span>·</span>
-                <Link href="/privacy/">Privacy policy</Link>
-              </div>
-              <div className="rail-copyright">© 2026 Ludex</div>
             </aside>
           )}
         </div>
@@ -1256,6 +1269,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           viewerId={session?.user.id}
           onProfile={user => { setDetail(null); openProfile(user); }}
           onAchievementsChanged={session ? data.refresh : undefined}
+          onEdit={session ? editItem : undefined}
           onClose={() => setDetail(null)}
           onTalk={talkAbout}
           onLog={title => { setDetail(null); requireAccount(() => setLogTitle(title)); }}
@@ -1276,7 +1290,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       {discussion && (
         <Modal
           open
-          onClose={() => setDiscussion(null)}
+          onClose={() => { setDiscussion(null); setReplies([]); }}
           title="Around this story"
           description={
             discussion.detailHidden
@@ -1311,6 +1325,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
               }
               if (replyPending.current) return;
               replyPending.current = true;
+              const counter = threadRequest.current;
+              const request = ++counter.sequence;
               setReplyBusy(true);
               const owner = session.token;
               const form = e.currentTarget;
@@ -1323,6 +1339,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                   spoiler: discussion.spoiler,
                 });
                 const updated = await client.readReplies(discussion.id);
+                if (request !== counter.sequence) return;
                 if (accountToken.current !== owner) return;
                 setReplies(updated);
                 form.reset();
@@ -1458,6 +1475,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             title="No invitations yet"
             description="Sign in to see direct interactions."
           />
+        ) : inboxOwner !== session.user.id ? (
+          <p role="status">Checking invitations…</p>
         ) : inboxError ? (
           <p role="alert">{inboxError}</p>
         ) : inbox.length ? (
@@ -1471,7 +1490,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                     className="button secondary"
                     onClick={() => {
                       setNotifications(false);
-                      go("plan");
+                      go("plan", item.body.planId);
                     }}
                   >
                     Open shared plans <ArrowUpRight size={16} />

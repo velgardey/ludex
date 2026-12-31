@@ -1,4 +1,4 @@
-import type { CatalogHit, LibraryItem, ProgressCommand } from "@ludex/domain";
+import { selectedRun, type CatalogHit, type LibraryItem, type ProgressCommand } from "@ludex/domain";
 export function nextUnwatched(
   title: CatalogHit,
   watched: string[],
@@ -20,11 +20,10 @@ export function makeLog(
     episodeId?: string;
     complete?: boolean;
     day?: string;
+    runId?: string;
   },
 ): ProgressCommand {
-  const runId = title.media === "movie" && item?.runs.some(run => run.movieViewed)
-    ? crypto.randomUUID()
-    : item?.runs[0]?.id ?? crypto.randomUUID();
+  const runId = selectedRun(item?.runs ?? [], input.runId)?.id ?? crypto.randomUUID();
   const change =
     title.media === "movie"
       ? { kind: "movie-viewed" as const, titleId: title.id, runId }
@@ -37,8 +36,8 @@ export function makeLog(
               input.episodeId ??
               nextUnwatched(
                 title,
-                item?.runs[0]?.watchedEpisodeIds ?? [],
-                item?.runs[0]?.skippedEpisodeIds ?? [],
+                selectedRun(item?.runs ?? [], input.runId)?.watchedEpisodeIds ?? [],
+                selectedRun(item?.runs ?? [], input.runId)?.skippedEpisodeIds ?? [],
               ) ??
               "",
           }

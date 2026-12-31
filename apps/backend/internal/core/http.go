@@ -227,7 +227,7 @@ func knownRoute(path, method string) bool {
 	case "GET /health", "GET /preview", "GET /auth/config", "GET /catalog/browse", "GET /catalog/search", "GET /catalog/title",
 		"POST /auth/signup", "POST /auth/login", "POST /auth/logout", "GET /auth/me",
 		"GET /auth/google/start", "POST /auth/google/start", "GET /auth/google/callback", "GET /auth/google/native/challenge", "POST /auth/google/native", "POST /auth/google/native/start", "POST /auth/google/native/exchange",
-		"GET /library", "POST /progress", "POST /library/edit", "POST /progress/correct",
+		"GET /library", "GET /journal", "POST /progress", "POST /library/edit", "POST /progress/correct",
 		"GET /feed", "GET /activity", "GET /social/friend-ratings", "GET /social/users", "GET /social/status", "POST /social/follow", "POST /social/friendship",
 		"GET /showcase", "POST /showcase", "GET /collection", "POST /collection", "GET /collections",
 		"GET /social/review/drafts", "POST /social/review/draft", "POST /social/review/publish", "POST /social/review/edit",
@@ -360,6 +360,8 @@ func (a *App) handlePublicRead(w http.ResponseWriter, r *http.Request, path stri
 
 func (a *App) handleCoreRoute(ctx context.Context, r *http.Request, path string, principal Principal, body json.RawMessage) (any, error) {
 	switch path {
+	case "/journal":
+		return a.journal(ctx, principal.UserID, r.URL.Query().Get("year"))
 	case "/library":
 		if r.Method == http.MethodGet {
 			return a.readLibrary(ctx, principal.UserID)

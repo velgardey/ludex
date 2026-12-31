@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	ImportQueued  func()
 	ResolveUser   func(*http.Request) (string, error)
 	Search        func(context.Context, string, string, string) ([]Match, error)
 	LoadVersion   func(context.Context, string, string) (int64, error)
@@ -144,23 +145,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(w, 400, "invalid-csv")
 			return
 		}
-		for i := range rows {
-			if h.cfg.Search == nil {
-				break
-			}
+		for i := 0; i < len(rows) && i < 50 && h.cfg.Search != nil; i++ {
 			matches, err := h.cfg.Search(ctx, rows[i].Title, rows[i].Media, "US")
 			if err != nil {
 				continue
 			}
-			for _, m := range matches {
-				if strings.EqualFold(m.Title, rows[i].Title) && (rows[i].Year == 0 || rows[i].Year == m.Year) {
-					rows[i].MatchedTitleID = m.ID
-					rows[i].Status = "matched"
-					break
-				}
-			}
-			if i >= 49 {
-				break
+			if id := uniqueMatch(rows[i], matches); id != "" {
+				rows[i].MatchedTitleID = id
+				rows[i].Status = "matched"
 			}
 		}
 		id := uuid.NewString()

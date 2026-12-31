@@ -47,6 +47,8 @@ type Context = {
   feed: ActivityPage;
   feedFilter: FeedFilter;
   selectFeed: (filter: FeedFilter) => void;
+  loadOlderFeed: () => Promise<void>;
+  loadingOlderFeed: boolean;
   changingFeed: boolean;
   showcase: Showcase | null;
   store: OwnerStore | null;
@@ -92,6 +94,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
   const [library, setLibrary] = useState<LibraryItem[]>([]);
   const [feedFilter, setFeedFilter] = useState<FeedFilter>("following");
   const [changingFeed, setChangingFeed] = useState(false);
+  const [loadingOlderFeed, setLoadingOlderFeed] = useState(false);
   const currentFeed = useRef({ filter: "following" as FeedFilter });
   const [feed, setFeed] = useState(emptyFeed);
   const [newFeed, setNewFeed] = useState<ActivityPage | null>(null);
@@ -125,6 +128,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     currentFeed.current = { filter: "following" };
     setFeedFilter("following");
     setChangingFeed(false);
+    setLoadingOlderFeed(false);
     setFeed(emptyFeed);
     setNewFeed(null);
     setShowcase(null);
@@ -428,6 +432,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
       currentFeed.current = request;
       setFeedFilter(filter);
       setChangingFeed(true);
+      setLoadingOlderFeed(false);
       setFeed(emptyFeed);
       setNewFeed(null);
       try {
@@ -442,6 +447,27 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
         if (request === currentFeed.current && session === identity.current) setChangingFeed(false);
       }
     },
+    loadOlderFeed: async () => {
+      const request = currentFeed.current;
+      const owner = identity.current;
+      const cursor = feedRef.current.nextCursor;
+      if (!session || owner !== session || !cursor || loadingOlderFeed) return;
+      setLoadingOlderFeed(true);
+      try {
+        const page = await client.readFeed({ limit: 20, filter: request.filter, cursor });
+        if (identity.current !== owner || currentFeed.current !== request) return;
+        setFeed((current) => ({
+          ...page,
+          items: [...current.items, ...page.items.filter((item) => !current.items.some((existing) => existing.id === item.id))],
+        }));
+      } catch (e) {
+        if (identity.current === owner && currentFeed.current === request)
+          setNotice(e instanceof Error ? e.message : "Couldn’t load older activity.");
+      } finally {
+        if (identity.current === owner && currentFeed.current === request) setLoadingOlderFeed(false);
+      }
+    },
+    loadingOlderFeed,
     showcase,
     store,
     pending,

@@ -329,7 +329,7 @@ function ConnectionsContent({
                       {steamBusy ? "Loading games…" : "Preview Steam games"}
                     </Button>
                     {currentSteamRows.length ? currentSteamRows.map((row) => (
-                      <SteamReview key={row.id} row={row} catalog={catalog} busy={steamBusy} onConfirm={(choice) => confirmObservation(row.id, choice, true)} />
+                      <SteamReview key={row.id} row={row} catalog={catalog} client={client} busy={steamBusy} onConfirm={(choice) => confirmObservation(row.id, choice, true)} />
                     )) : steamLoadedId === steamId64.trim() && steamLoadedId ? (
                       <Text style={local.muted}>No games were returned for this Steam account.</Text>
                     ) : null}
@@ -555,11 +555,13 @@ function ObservationReview({
 function SteamReview({
   row,
   catalog,
+  client,
   busy,
   onConfirm,
 }: {
   row: SteamPreviewObservation;
   catalog: CatalogHit[];
+  client: ReturnType<typeof useLudex>["client"];
   busy: boolean;
   onConfirm: (choice: { titleId: string; media: "game" }) => Promise<void>;
 }) {
@@ -567,7 +569,24 @@ function SteamReview({
   const [titleId, setTitleId] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
-  const matches = catalog.filter((hit) => hit.media === "game" && hit.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 5);
+  const [remoteMatches, setRemoteMatches] = useState<CatalogHit[]>([]);
+  useEffect(() => {
+    if (!query.trim()) { setRemoteMatches([]); return; }
+    let active = true;
+    const timer = setTimeout(() => {
+      void client.searchCatalog({ text: query.trim(), media: "game" }).then((found) => {
+        if (active) setRemoteMatches(found.filter((hit) => hit.media === "game"));
+      }).catch(() => { if (active) setRemoteMatches([]); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [client, query]);
+  const matches = [
+    ...catalog.filter((hit) => hit.media === "game" && hit.title.toLowerCase().includes(query.trim().toLowerCase())),
+    ...remoteMatches,
+  ]
+    .filter((hit) => hit.media === "game")
+    .filter((hit, index, all) => all.findIndex((candidate) => candidate.id === hit.id) === index)
+    .slice(0, 8);
   return (
     <View style={local.steamRow}>
       <Text style={local.rowTitle}>{row.title} · {row.minutes.toLocaleString()} minutes</Text>

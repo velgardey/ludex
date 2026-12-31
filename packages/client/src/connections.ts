@@ -130,6 +130,9 @@ export type PlanSummary = {
 };
 
 export type PlanCandidate = {
+  votes?: number;
+  voted?: boolean;
+  title?: string;
   titleId: string;
   addedBy: string;
 };
@@ -259,6 +262,9 @@ export function createConnectionsClient(requester: ConnectionsRequest) {
     },
     readPlan(planId: string): Promise<PlanDetail> {
       return requester.request(planPath(planId)) as Promise<PlanDetail>;
+    },
+    votePlan(planId: string, titleId: string): Promise<{titleId:string}> {
+      return requester.request(planPath(planId)+"/vote",{titleId}) as Promise<{titleId:string}>;
     },
     addShortlist(planId: string, titleId: string): Promise<{ titleId: string }> {
       return requester.request(`${planPath(planId)}/shortlist`, { titleId }) as Promise<{ titleId: string }>;

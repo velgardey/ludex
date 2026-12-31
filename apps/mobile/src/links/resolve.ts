@@ -8,13 +8,11 @@ export function resolveIncomingUrl(
   try {
     const url = new URL(value);
     if (url.origin !== new URL(allowedOrigin).origin) return null;
-    const match = url.pathname.match(
-      /^\/(title|profile|activity|collection|plan)\/?$/,
-    );
+  const match = url.pathname.match(/^\/(title|profile|activity|collection|plan)\/?$/);
     if (!match) return null;
     const kind = match[1] as
       "title" | "profile" | "activity" | "collection" | "plan";
-    const key = kind === "profile" ? "u" : "id";
+    const key = kind === "profile" ? "u" : kind === "plan" ? "planId" : "id";
     const ids = url.searchParams.getAll(key);
     if (
       ids.length !== 1 ||

@@ -26,13 +26,17 @@ This deploys the website and Go API under one HTTPS origin, with persistent Neon
 
 The Blueprint gets the web origin, allowed origin and Google callback from Render's assigned address. If you use a custom domain, set `LUDEX_WEB_ORIGIN` to that origin, and register its Google callback. Set `LUDEX_CORS_ORIGINS` and `GOOGLE_REDIRECT_URI` if you want explicit values. Use **Environment** to update credentials after the first Blueprint sync. The default Render region is Oregon. To choose another region, set the service's `region` in the Blueprint before you create it. [Render Blueprint reference](https://render.com/docs/blueprint-spec)
 
-The free setup keeps the migration credential in Render's service settings. The startup command removes it from the environment of the API process after migrations finish. Use the manual migration method below if you keep the migration credential on a separate machine. Azure chat is off by default. Add the import cron job separately if you use queued tracker imports.
+The free setup keeps the migration credential in Render's service settings. The startup command removes it from the environment of the API process after migrations finish. Use the manual migration method below if you keep the migration credential on a separate machine. Azure chat is off by default. The embedded worker handles imports while the service is awake. See step 5 if you need an independent schedule.
+
+## Install the Android app
+
+After the website passes the checks above, follow [Build a phone APK](android-render.md).
 
 ## Manual setup
 
 ## 1. Prepare the source and accounts
 
-1. Review and commit the workspace changes, including the root Dockerfile, .dockerignore, app, web, public assets, workspace packages, Go source and migrations through 006. Push your chosen branch to GitHub. Render builds the pushed commit. Keep filled environment files and keys out of Git.
+1. Review and commit the workspace changes, including the root Dockerfile, .dockerignore, app, web, public assets, workspace packages, Go source and migrations through 007. Push your chosen branch to GitHub. Render builds the pushed commit. Keep filled environment files and keys out of Git.
 2. In [Render](https://dashboard.render.com/), connect GitHub and authorize the Ludex repository. Use a paid web service for automatic pre-deploy migrations, or run migrations separately on the free tier. A Render cron job has its own pricing. Check [current pricing](https://render.com/pricing).
 3. Choose a Render region close to your Neon region. Pick a service name and use its actual HTTPS hostname in every step below. The examples use `https://YOUR-SERVICE.onrender.com`. If Render adds a suffix, correct the values after creation. A custom domain also works once DNS and TLS are ready.
 
@@ -96,7 +100,9 @@ Choose **Deploy Web Service**. Confirm migrations have completed, then visit `/a
 
 ## 5. Process tracker imports
 
-Create **New → Cron Job** from the same branch, Dockerfile, context and region. Use `*/5 * * * *` as the schedule and `/ludex work` as the Docker command. Give it the same DATABASE_URL and catalog credentials. Add the same token encryption key and Steam key if used. Leave out the web pre-deploy command and OAuth secrets. Each run processes up to 20 queued jobs and exits. Use **Trigger Run** after submitting a small test import, and confirm a worker pass in logs. Pending jobs can otherwise wait until the next scheduled run.
+The Blueprint sets `LUDEX_EMBEDDED_WORKER=true`. On an existing service, add this variable and redeploy. The web process checks for pending jobs at startup and when a journal import is queued. It checks for retries every two minutes while awake. These checks use the database. A sleeping web service resumes pending work when it wakes. A queued job is not proof of a successful import. Confirm the accepted and unresolved row counts.
+
+For scheduled work independent of web traffic, set `LUDEX_EMBEDDED_WORKER=false`. Create **New → Cron Job** from the same branch, Dockerfile, context and region. Use `*/5 * * * *` as the schedule and `/ludex work` as the Docker command. Give it the same DATABASE_URL and catalog credentials. Add the same token encryption key and Steam key if used. Leave out the web pre-deploy command and OAuth secrets. Each run processes up to 20 queued jobs and exits. Use **Trigger Run** after submitting a small test import, and confirm a worker pass in logs. Pending jobs can otherwise wait until the next scheduled run.
 
 ## 6. Enable Azure and verify
 

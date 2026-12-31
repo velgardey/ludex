@@ -143,6 +143,23 @@
   font-size: 13px;
   padding: 9px 12px;
 }
+.prewatchNote {
+  display: grid;
+  gap: 7px;
+  color: #e4cfe7;
+  font-size: 13px;
+}
+.prewatchNote textarea {
+  width: 100%;
+  padding: 11px 13px;
+  color: #fff6fd;
+  background: #25152dcc;
+  border: 1px solid #ffddff45;
+  border-radius: 12px;
+  font: inherit;
+  resize: vertical;
+}
+.prewatchNote textarea:focus-visible { outline: 2px solid #ffc2ae; outline-offset: 2px; }
 .play {
   display: inline-flex;
   align-items: center;

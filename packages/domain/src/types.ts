@@ -79,6 +79,7 @@ export type CommandResult =
   | { status: "rejected"; commandId: Id; code: string };
 export type Viewer = { userId: Id | null; policyRevision: number };
 export type FeedQuery = {
+  mode?: "reviews" | "liked" | "conversations";
   cursor?: string;
   limit: number;
   filter: "following" | "friends" | "circle";
@@ -218,6 +219,16 @@ export type CatalogHit = {
     buy?: string[];
   }>;
   watchAttribution?: string;
+  episodesPartial?: boolean;
+  timeToBeat?: { hastily?: number; normally?: number; completely?: number; count?: number };
+  multiplayerModes?: {
+    platform?: string;
+    offlineCoop?: boolean;
+    onlineCoop?: boolean;
+    offlineMax?: number;
+    onlineMax?: number;
+    splitScreen?: boolean;
+  }[];
   status?: string;
   seasonCount?: number;
   episodeCount?: number;

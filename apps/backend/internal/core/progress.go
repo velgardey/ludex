@@ -370,7 +370,7 @@ func applyChangeTx(ctx context.Context, tx pgx.Tx, userID string, command Progre
 	case "episodes-through":
 		if _, err := tx.Exec(ctx, `INSERT INTO run_episode_progress(user_id,title_id,run_id,episode_id,status)
  SELECT $1,$2,$3,episode,'watched' FROM unnest($4::text[]) AS episode
- ON CONFLICT(user_id,title_id,run_id,episode_id) DO UPDATE SET status='watched'`, userID, command.TitleID, change.RunID, change.EpisodeIDs); err != nil {
+ ON CONFLICT(user_id,title_id,run_id,episode_id) DO NOTHING`, userID, command.TitleID, change.RunID, change.EpisodeIDs); err != nil {
 			return fmt.Errorf("record episode range: %w", err)
 		}
 		state = "active"

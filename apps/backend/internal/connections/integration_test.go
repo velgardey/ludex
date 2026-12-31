@@ -143,8 +143,8 @@ func TestImportCommitQueuesRowsAndPersistsIdempotentOutcomes(t *testing.T) {
 			t.Errorf("show episode id missing: %#v", call)
 		}
 	}
-	if len(edits) != 1 || edits[0]["titleId"] != "igdb:game:3" || edits[0]["patch"].(map[string]any)["state"] != "planned" || edits[0]["patch"].(map[string]any)["emulator"] != "Steam Deck" {
-		t.Fatalf("undated game was not preserved as a planned library edit: %#v", edits)
+	if len(edits) != 1 || edits[0]["titleId"] != "igdb:game:3" || edits[0]["patch"].(map[string]any)["state"] != nil || edits[0]["patch"].(map[string]any)["emulator"] != "Steam Deck" {
+		t.Fatalf("undated game did not preserve existing progress while applying emulator metadata: %#v", edits)
 	}
 	status := callConnections(t, h, "alice", http.MethodGet, queuedBody.PollURL, nil)
 	if status.Code != http.StatusOK {
@@ -267,7 +267,7 @@ func TestShowImportUsesLibraryEditAndRequiresEpisodeIdentityForEpisodeClaims(t *
 		t.Fatalf("library edits = %d, want one title-level show update", len(edits))
 	}
 	patch := edits[0]["patch"].(map[string]any)
-	if edits[0]["baseVersion"] != float64(4) || patch["state"] != "active" || patch["rating"] != float64(8) || patch["note"] != "Great series" {
+	if edits[0]["baseVersion"] != float64(4) || patch["state"] != nil || patch["rating"] != float64(8) || patch["note"] != "Great series" {
 		t.Fatalf("show library patch was not faithful: %#v", edits[0])
 	}
 	status := callConnections(t, h, "alice", http.MethodGet, queuedBody.PollURL, nil)

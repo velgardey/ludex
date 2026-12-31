@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { LudexError } from "@ludex/client";
 import type { CatalogHit } from "@ludex/domain";
+import { planInviteUrl } from "../planLinks";
 import {
   createConnectionsClient,
   type ConnectionsRequest,
@@ -21,6 +22,9 @@ type Props = {
   sessionKey: string | null;
   catalog?: CatalogHit[];
   onSignIn: () => void;
+  initialPlanId?: string;
+  invitees?: { id: string; name: string }[];
+  milestones?: { gameId: string; id: string; label: string }[];
 };
 
 type ScopeKind = "none" | "episodes" | "milestone";
@@ -29,7 +33,7 @@ export function Plans(props: Props) {
   return <PlansContent key={props.sessionKey ?? "guest"} {...props} />;
 }
 
-function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: Props) {
+function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn, initialPlanId, invitees = [], milestones = [] }: Props) {
   const api = useMemo(() => createConnectionsClient(client), [client]);
   const [plans, setPlans] = useState<PlanSummary[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -42,6 +46,8 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
   const [notice, setNotice] = useState("");
   const [title, setTitle] = useState("");
   const [memberIds, setMemberIds] = useState("");
+  const [inviteQuery, setInviteQuery] = useState("");
+  const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
   const [startsAt, setStartsAt] = useState("");
   const [candidateQuery, setCandidateQuery] = useState("");
   const [candidateId, setCandidateId] = useState("");
@@ -62,6 +68,7 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
       setPlans(next);
       setLoadedOwner(sessionKey);
       setSelectedId((current) => next.some((plan) => plan.id === current) ? current : next[0]?.id ?? "");
+      if (initialPlanId && next.some((plan) => plan.id === initialPlanId)) setSelectedId(initialPlanId);
       return true;
     } catch (cause) {
       if (version === plansRequest.current) setError(errorText(cause, "Plans could not be loaded."));
@@ -69,7 +76,7 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
     } finally {
       if (version === plansRequest.current) setLoading(false);
     }
-  }, [api, plansRequest, sessionKey, signedIn]);
+  }, [api, initialPlanId, plansRequest, sessionKey, signedIn]);
 
   useEffect(() => {
     if (signedIn && sessionKey)
@@ -109,7 +116,7 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
   async function createPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanTitle = title.trim();
-    const ids = [...new Set(memberIds.split(/[\n,]+/).map((id) => id.trim()).filter(Boolean))]
+    const ids = [...new Set([...selectedInvitees, ...memberIds.split(/[\n,]+/).map((id) => id.trim()).filter(Boolean)])]
       .filter((id) => id !== sessionKey);
     if (!cleanTitle || cleanTitle.length > 100) {
       setError("Give this plan a title between 1 and 100 characters.");
@@ -135,6 +142,8 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
       const created = await api.createPlan({ title: cleanTitle, memberIds: ids, startsAt: isoStart });
       setTitle("");
       setMemberIds("");
+      setSelectedInvitees([]);
+      setInviteQuery("");
       setStartsAt("");
       setSelectedId(created.id);
       await refreshPlans();
@@ -161,6 +170,20 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
     } finally {
       setSaving(false);
     }
+  }
+
+  async function vote(titleId:string) {
+    if (!selectedId || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await api.votePlan(selectedId, titleId);
+      const next=await api.readPlan(selectedId);
+      setDetailState({key:selectedKey,value:next});
+      setNotice(titleId ? "Vote saved." : "Vote removed.");
+    } catch(cause) {
+      setError(errorText(cause,"Could not update your vote."));
+    } finally {setSaving(false);}
   }
 
   async function addCandidate() {
@@ -285,10 +308,15 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
                     <span>Start time <small>optional</small></span>
                     <input type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.currentTarget.value)} />
                   </label>
-                  <label className={styles.field}>
+                  {invitees.length ? <div className={styles.field}>
+                    <span>Invite people <small>optional, up to 7</small></span>
+                    {selectedInvitees.length ? <div className={styles.titleChoices}>{selectedInvitees.map(id => <button key={id} type="button" onClick={() => setSelectedInvitees(current => current.filter(value => value !== id))}>{invitees.find(person => person.id === id)?.name ?? id} · Remove</button>)}</div> : null}
+                    <input value={inviteQuery} onChange={event => setInviteQuery(event.currentTarget.value)} placeholder="Find a person" />
+                    {inviteQuery.trim() ? <div className={styles.titleChoices} role="group" aria-label="People to invite">{invitees.filter(person => person.name.toLowerCase().includes(inviteQuery.toLowerCase()) && !selectedInvitees.includes(person.id)).slice(0, 8).map(person => <button type="button" key={person.id} onClick={() => { setSelectedInvitees(current => [...current, person.id]); setInviteQuery(""); }}>{person.name}</button>)}</div> : null}
+                  </div> : <label className={styles.field}>
                     <span>Invite member IDs <small>optional, up to 7</small></span>
                     <textarea value={memberIds} onChange={(event) => setMemberIds(event.currentTarget.value)} rows={2} placeholder="Separate IDs with commas" />
-                  </label>
+                  </label>}
                   <button className={styles.primary} type="submit" disabled={saving || !title.trim()}>
                     {saving ? "Saving…" : "Create plan"}
                   </button>
@@ -319,6 +347,11 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
                           </button>
                         ))}
                       </div>
+                      <button className={styles.secondary} type="button" onClick={async () => {
+                        const url = planInviteUrl(window.location.origin, detail.id);
+                        try { await navigator.clipboard.writeText(url); setNotice("Plan link copied."); }
+                        catch { setNotice(url); }
+                      }}>Copy invite link</button>
                     </section>
 
                     <section className={styles.shortlist} aria-labelledby="shortlist-title">
@@ -333,7 +366,10 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
                           return (
                             <article key={candidate.titleId} className={styles.candidate}>
                               <span className={styles.candidateIndex}>{String(index + 1).padStart(2, "0")}</span>
-                              <div><strong>{hit?.title ?? "Saved title"}</strong><span>{hit ? `${mediaLabel(hit.media)} · ${hit.year ?? "Year unknown"}` : "In the Ludex catalog"}</span></div>
+                              <div><strong>{hit?.title || candidate.title || "Saved title"}</strong><span>{hit ? `${mediaLabel(hit.media)} · ${hit.year ?? "Year unknown"}` : "In the Ludex catalog"}</span></div>
+                              <button type="button" className={styles.vote} aria-pressed={!!candidate.voted} disabled={saving} onClick={()=>void vote(candidate.voted ? "" : candidate.titleId)}>
+                                {candidate.voted ? "Remove vote" : "Vote"} · {candidate.votes ?? 0}
+                              </button>
                             </article>
                           );
                         })}
@@ -411,10 +447,22 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn }: 
                                 {scopeTitles.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                               </select>
                             </label>
-                            <label className={styles.field}>
-                              <span>{scopeKind === "episodes" ? "Episode IDs required to reveal" : "Milestone IDs required to reveal"}</span>
-                              <input value={scopeIds} onChange={(event) => setScopeIds(event.currentTarget.value)} placeholder="Separate IDs with commas" required />
-                            </label>
+                            {scopeKind === "episodes" ? (() => {
+                              const series = catalog.find(item => item.id === scopeTitleId);
+                              return <fieldset className={styles.field}><legend>Episodes required to reveal</legend>{series?.episodes?.length ? series.episodes.map(episode => {
+                                const selected = scopeIds.split(/[\n,]+/).map(id => id.trim()).includes(episode.id);
+                                return <label key={episode.id}><input type="checkbox" checked={selected} onChange={() => setScopeIds(current => {
+                                  const values = current.split(/[\n,]+/).map(id => id.trim()).filter(Boolean);
+                                  return (selected ? values.filter(id => id !== episode.id) : [...values, episode.id]).join(", ");
+                                })} /> S{episode.season ?? 1} · E{episode.number ?? episode.order} · {episode.title ?? "Episode"}</label>;
+                              }) : <small>No catalog episodes are available for this series.</small>}</fieldset>;
+                            })() : <fieldset className={styles.field}><legend>Milestones required to reveal</legend>{milestones.filter(item => item.gameId === scopeTitleId).length ? milestones.filter(item => item.gameId === scopeTitleId).map(milestone => {
+                              const selected = scopeIds.split(/[\n,]+/).map(id => id.trim()).includes(milestone.id);
+                              return <label key={milestone.id}><input type="checkbox" checked={selected} onChange={() => setScopeIds(current => {
+                                const values = current.split(/[\n,]+/).map(id => id.trim()).filter(Boolean);
+                                return (selected ? values.filter(id => id !== milestone.id) : [...values, milestone.id]).join(", ");
+                              })} /> {milestone.label}</label>;
+                            }) : <small>No recorded milestones are available for this game.</small>}</fieldset>}
                             <p className={styles.fieldHint}>Ludex hides your message from members until each required item is in their progress.</p>
                           </div>
                         ) : null}

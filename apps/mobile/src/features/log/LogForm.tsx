@@ -18,6 +18,7 @@ import type {
   Audience,
 } from "@ludex/domain";
 import { buildLog, nextEpisodeId } from "./model";
+import { describeRun } from "@ludex/domain";
 import { styles } from "../../ui";
 import { colors, display } from "../../theme";
 export type Draft = {
@@ -34,6 +35,7 @@ export type Draft = {
   milestone: string;
   hideSpoilers: boolean;
   newRun: boolean;
+  selectedRunId: string;
 };
 export function LogForm({
   title,
@@ -60,13 +62,14 @@ export function LogForm({
     note: "",
     liked: false,
     audience: "private",
-    episodeId: nextEpisodeId(title, item) ?? "",
+    episodeId: (item?.runs.length ?? 0) > 1 ? "" : (nextEpisodeId(title, item) ?? ""),
     minutes: "",
     playedOn: item?.playedOn ?? "",
     emulator: item?.emulator ?? "",
     milestone: "",
     hideSpoilers: false,
     newRun: title.media === "movie" && !!item?.runs.some(run => run.movieViewed),
+    selectedRunId: (title.media === "show" || title.media === "game") && item?.runs.length === 1 ? item.runs[0].id : "",
     ...draft,
   });
   const [error, setError] = useState("");
@@ -94,7 +97,7 @@ export function LogForm({
         commandId: commandId.current,
         runId: form.newRun
           ? runId.current
-          : (item?.runs.at(-1)?.id ?? runId.current),
+          : (form.selectedRunId || (item?.runs.length === 1 ? item.runs[0].id : "") || runId.current),
         audience: { kind: form.audience } as Audience,
       });
       await onSave(command);
@@ -227,15 +230,22 @@ export function LogForm({
           style={styles.input}
         />
       ) : null}
-      <Checkbox.Item
-        label={
-          title.media === "show"
-            ? "Start a new viewing run"
-            : "Start a new run / rewatch"
-        }
-        status={form.newRun ? "checked" : "unchecked"}
-        onPress={() => update({ newRun: !form.newRun })}
-      />
+      {(title.media === "show" || title.media === "game") && (item?.runs.length ?? 0) > 0 ? (
+        <View style={{ marginVertical: 8 }}>
+          <Text variant="titleSmall">Choose a run</Text>
+          {(item?.runs ?? []).map((run, index) => (
+            <Button key={run.id} mode={!form.newRun && (form.selectedRunId === run.id || (!form.selectedRunId && item?.runs.length === 1)) ? "contained-tonal" : "outlined"}
+            onPress={() => update({ selectedRunId: run.id, newRun: false, episodeId: nextEpisodeId(title, item, new Date().toISOString(), run.id) ?? form.episodeId })}>
+              {describeRun(run, index)}
+            </Button>
+          ))}
+          <Button mode={form.newRun || (!form.selectedRunId && (item?.runs.length ?? 0) > 1) ? "contained-tonal" : "outlined"}
+            onPress={() => update({ selectedRunId: "", newRun: true })}>Start a new run</Button>
+          {(item?.runs.length ?? 0) > 1 && !form.selectedRunId && !form.newRun ? <HelperText type="error" visible>Select a run or start a new one.</HelperText> : null}
+        </View>
+      ) : (title.media === "movie" && !!item?.runs.some(run => run.movieViewed)) ? (
+        <Checkbox.Item label="Start a new run / rewatch" status={form.newRun ? "checked" : "unchecked"} onPress={() => update({ newRun: !form.newRun })} />
+      ) : null}
       <TextInput
         mode="outlined"
         label="Date (YYYY-MM-DD)"
@@ -298,7 +308,7 @@ export function LogForm({
       <Button
         mode="contained"
         loading={busy}
-        disabled={busy || saved}
+        disabled={busy || saved || ((title.media === "show" || title.media === "game") && (item?.runs.length ?? 0) > 1 && !form.selectedRunId && !form.newRun)}
         onPress={save}
         contentStyle={{ minHeight: 52 }}
       >

@@ -52,11 +52,8 @@ test("save for later preserves an already completed journal", async ({
       .getByRole("button", { name: /Dune: Part Two/ })
       .first()
       .click();
-    await page
-      .getByRole("button", { name: "Save for later", exact: true })
-      .click();
+    await expect(page.getByRole("button", {name:"In library",exact:true})).toBeDisabled();
     await page.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("library");
     const library = await request.get(`${api}/library`, { headers });
     expect((await library.json())[0].state).toBe("completed");
   } finally {

@@ -1,4 +1,5 @@
 import { resolveIncomingUrl } from "../src/links/resolve";
+import { redirectSystemPath } from "../src/app/+native-intent";
 it("resolves actual companion query URLs without treating an ID as permission", () => {
   expect(
     resolveIncomingUrl(
@@ -32,4 +33,18 @@ it("rejects an untrusted origin, duplicate IDs and unknown paths", () => {
       "https://ludex.example",
     ),
   ).toBeNull();
+});
+
+it("resolves web plan links by planId", () => {
+  expect(resolveIncomingUrl("https://ludex.example/plan/?planId=plan_123", "https://ludex.example"))
+    .toEqual({ kind: "plan", id: "plan_123" });
+  expect(resolveIncomingUrl("https://ludex.example/plan?planId=one&planId=two", "https://ludex.example"))
+    .toBeNull();
+});
+
+it("redirects shared plan links into the mobile plans route", () => {
+  expect(redirectSystemPath({ path: "ludex://plans?planId=plan_123", initial: true }))
+    .toBe("/plans?planId=plan_123");
+  expect(redirectSystemPath({ path: "https://ludex.example/plan/?planId=plan_123", initial: true }))
+    .toBe("/plans?planId=plan_123");
 });

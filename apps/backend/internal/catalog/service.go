@@ -61,6 +61,7 @@ type Hit struct {
 	Platform           string            `json:"platform,omitempty"`
 	Ended              bool              `json:"ended,omitempty"`
 	Episodes           []Episode         `json:"episodes,omitempty"`
+	EpisodesPartial    bool              `json:"episodesPartial,omitempty"`
 	Sample             bool              `json:"sample,omitempty"`
 	ArtworkAttribution string            `json:"artworkAttribution,omitempty"`
 }
@@ -244,7 +245,9 @@ func (s *Service) Title(ctx context.Context, id string) (Hit, error) {
 	if hit.Title == "" {
 		return Hit{}, ErrTitleNotFound
 	}
-	s.setCachedHit("title\x00"+id, hit)
+	if !hit.EpisodesPartial {
+		s.setCachedHit("title\x00"+id, hit)
+	}
 	return cloneHit(hit), nil
 }
 
@@ -362,24 +365,101 @@ func (s *Service) tmdbTitle(ctx context.Context, providerID, media string) (Hit,
 		hit.Ended = strings.EqualFold(item.Status, "Ended")
 		seasons := []int{}
 		for _, season := range item.Seasons {
-			if season.Number > 0 {
+			if season.Number >= 0 {
 				seasons = append(seasons, season.Number)
 			}
 		}
 		sort.Ints(seasons)
-		if len(seasons) > 40 {
-			return Hit{}, errors.New("episode catalog exceeds beta season limit")
-		}
-		hit.Episodes = []Episode{}
-		for _, season := range seasons {
-			episodes, e := s.tmdbSeason(ctx, providerID, season, len(hit.Episodes))
-			if e != nil {
-				return Hit{}, e
+		// Keep specials in the catalog but after the regular season sequence so
+		// continuation and "next episode" logic follows the main story first.
+		for i, season := range seasons {
+			if season == 0 {
+				seasons = append(append(seasons[:i], seasons[i+1:]...), 0)
+				break
 			}
-			hit.Episodes = append(hit.Episodes, episodes...)
 		}
+		hit.Episodes, hit.EpisodesPartial = s.tmdbSeasons(ctx, providerID, seasons)
 	}
 	return hit, nil
+}
+
+// tmdbSeasons keeps title details available when one season page is unavailable.
+// Results are assembled in season order, independent of request completion order.
+func (s *Service) tmdbSeasons(ctx context.Context, show string, seasons []int) ([]Episode, bool) {
+	if len(seasons) == 0 {
+		return []Episode{}, false
+	}
+	type result struct {
+		index    int
+		episodes []Episode
+		err      error
+	}
+	jobs := make(chan int)
+	results := make(chan result, len(seasons))
+	workers := 4
+	if workers > len(seasons) {
+		workers = len(seasons)
+	}
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				var episodes []Episode
+				var err error
+				for attempt := 0; attempt < 2; attempt++ {
+					episodes, err = s.tmdbSeason(ctx, show, seasons[index], 0)
+					if err == nil || ctx.Err() != nil {
+						break
+					}
+					if attempt == 0 {
+						select {
+						case <-ctx.Done():
+							break
+						default:
+						}
+					}
+				}
+				results <- result{index: index, episodes: episodes, err: err}
+			}
+		}()
+	}
+	go func() {
+		defer close(jobs)
+		for i := range seasons {
+			select {
+			case jobs <- i:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	go func() { wg.Wait(); close(results) }()
+	bySeason := make([][]Episode, len(seasons))
+	failed := make([]bool, len(seasons))
+	for res := range results {
+		bySeason[res.index] = res.episodes
+		failed[res.index] = res.err != nil
+	}
+	out := []Episode{}
+	partial := false
+	for i, episodes := range bySeason {
+		if failed[i] {
+			partial = true
+			// Do not present later regular seasons as the next unwatched episodes
+			// when an earlier season is unavailable. The next title read retries.
+			if seasons[i] > 0 {
+				break
+			}
+			continue
+		}
+		for _, episode := range episodes {
+			episode.Order = len(out) + 1
+			out = append(out, episode)
+		}
+	}
+	return out, partial
 }
 
 const igdbFields = "fields name,first_release_date,summary,cover.url,genres.name,platforms.name,artworks.url,total_rating,total_rating_count;"
@@ -438,7 +518,67 @@ func (s *Service) igdbTitle(ctx context.Context, providerID string) (Hit, error)
 	if len(hits) == 0 {
 		return Hit{}, ErrTitleNotFound
 	}
+	// These are separate IGDB entities. Treat them as optional enrichments so
+	// provider outages or absent records never make the base game unavailable.
+	s.addIGDBGameTimeToBeat(ctx, providerID, &hits[0])
+	s.addIGDBMultiplayerModes(ctx, providerID, &hits[0])
 	return hits[0], nil
+}
+
+func (s *Service) igdbOptionalRows(ctx context.Context, endpoint, query string, target any) error {
+	token, err := s.twitchAccessToken(ctx)
+	if err != nil {
+		return err
+	}
+	req, err := s.newRequest(ctx, http.MethodPost, strings.TrimRight(s.cfg.IGDBBaseURL, "/")+endpoint, strings.NewReader(query))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Client-ID", s.cfg.TwitchClientID)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "text/plain")
+	return s.doJSON(req, target)
+}
+
+func (s *Service) addIGDBGameTimeToBeat(ctx context.Context, gameID string, hit *Hit) {
+	var rows []struct {
+		Hastily    float64
+		Normally   float64
+		Completely float64
+		Count      int
+	}
+	query := "fields hastily,normally,completely,count; where game = " + gameID + "; limit 10;"
+	if s.igdbOptionalRows(ctx, "/game_time_to_beats", query, &rows) != nil {
+		return
+	}
+	for _, row := range rows {
+		value := GameTimeToBeat{Hastily: row.Hastily / 3600, Normally: row.Normally / 3600, Completely: row.Completely / 3600, Count: row.Count}
+		if value.Hastily > 0 || value.Normally > 0 || value.Completely > 0 || value.Count > 0 {
+			hit.TimeToBeat = &value
+			return
+		}
+	}
+}
+
+func (s *Service) addIGDBMultiplayerModes(ctx context.Context, gameID string, hit *Hit) {
+	var rows []struct {
+		Platform    struct{ Name string }
+		OfflineCoop bool `json:"offlinecoop"`
+		OnlineCoop  bool `json:"onlinecoop"`
+		OfflineMax  int  `json:"offlinecoopmax"`
+		OnlineMax   int  `json:"onlinecoopmax"`
+		SplitScreen bool `json:"splitscreen"`
+	}
+	query := "fields platform.name,offlinecoop,onlinecoop,offlinecoopmax,onlinecoopmax,splitscreen; where game = " + gameID + "; limit 50;"
+	if s.igdbOptionalRows(ctx, "/multiplayer_modes", query, &rows) != nil {
+		return
+	}
+	for _, row := range rows {
+		mode := MultiplayerMode{Platform: strings.TrimSpace(row.Platform.Name), OfflineCoop: row.OfflineCoop, OnlineCoop: row.OnlineCoop, OfflineMax: row.OfflineMax, OnlineMax: row.OnlineMax, SplitScreen: row.SplitScreen}
+		if mode.Platform != "" || mode.OfflineCoop || mode.OnlineCoop || mode.OfflineMax > 0 || mode.OnlineMax > 0 || mode.SplitScreen {
+			hit.MultiplayerModes = append(hit.MultiplayerModes, mode)
+		}
+	}
 }
 
 func (s *Service) twitchAccessToken(ctx context.Context) (string, error) {

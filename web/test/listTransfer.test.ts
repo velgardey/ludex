@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseList, matchListRow } from "../listTransfer";
+import { listProviderIds, parseList, matchListRow } from "../listTransfer";
 import type { CatalogHit } from "@ludex/domain";
 
 const catalog: CatalogHit[] = [
@@ -15,6 +15,18 @@ const catalog: CatalogHit[] = [
 ];
 
 describe("List transfer", () => {
+  it("preserves current provider IDs and rejects conflicting identity", () => {
+    const film = { ...catalog[0], providerIds: { tmdb: "438631" } };
+    const show = { ...catalog[2], providerIds: { tmdb: "438631" } };
+    const game = { ...catalog[1], media: "game" as const, providerIds: { igdb: "42" } };
+    const hits = [film, show, game];
+    const rows = parseList(JSON.stringify(hits.map(hit => ({
+      title: "Translated", type: hit.media, ids: listProviderIds(hit),
+    })))).rows;
+    expect(rows.map(row => matchListRow(row, hits))).toEqual(["new", "show", "old"]);
+    expect(matchListRow({ title: "Dune", media: "movie", year: 2021, tmdb: "999" }, hits)).toBe("");
+  });
+
   it("reads Letterboxd metadata, quoted fields and explicit positions", () => {
     const list = parseList(
       '\uFEFFLetterboxd list export v7\r\nDate,Name,Tags,Description\r\n2026-01-01,"Dune, twice",,"Two\nfilms"\r\n\r\nPosition,Name,Year,URL,Description\r\n2,Dune,1984,,"a ""quote"""\r\n1,Dune,2021,,',

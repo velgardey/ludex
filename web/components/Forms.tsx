@@ -13,6 +13,7 @@ import type { LudexClient, CatalogHit, LibraryItem, Showcase } from "@ludex/clie
 import { nextUnwatched } from "../commands";
 import { Modal, ArtworkEnabled, Artwork } from "./Primitives";
 import log from "./LogForm.module.css";
+import { describeRun } from "@ludex/domain";
 
 export function AuthForm({
   initialMode = "signup",
@@ -208,6 +209,7 @@ export function LogForm({
     episodeId?: string;
     complete?: boolean;
     day?: string;
+    runId?: string;
   }) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
@@ -216,6 +218,11 @@ export function LogForm({
   const [audience, setAudience] = useState(0);
   const [retry, setRetry] = useState(0);
   const [details, setDetails] = useState<CatalogHit | null>();
+  const [runId, setRunId] = useState(() =>
+    (summary.media === "show" || summary.media === "game") && item?.runs.length === 1
+      ? item.runs[0].id
+      : "",
+  );
   const needsEpisodes = summary.media === "show" && !summary.episodes?.length;
   useEffect(() => {
     if (!needsEpisodes) return;
@@ -244,6 +251,9 @@ export function LogForm({
   }
   const title = details ?? summary;
   const rewatch = title.media === "movie" && item?.runs.some(run => run.movieViewed);
+  const hasRuns = (title.media === "show" || title.media === "game") && (item?.runs.length ?? 0) > 0;
+  const chosenRun = item?.runs.find(run => run.id === runId);
+  const invalidRunSelection = !!runId && runId !== "new" && !chosenRun;
   return (
     <Modal
       open
@@ -278,6 +288,7 @@ export function LogForm({
           onSubmit={async (e) => {
             e.preventDefault();
             if (busy) return;
+            if (hasRuns && (!runId || invalidRunSelection)) return;
             setBusy(true);
             setError("");
             const f = new FormData(e.currentTarget);
@@ -290,6 +301,7 @@ export function LogForm({
                 audience: f.get("audience") as "private" | "public" | "friends",
                 episodeId: String(f.get("episodeId") ?? "") || undefined,
                 complete: f.get("complete") === "on",
+              runId: chosenRun ? chosenRun.id : undefined,
               });
               onClose();
             } catch (err) {
@@ -303,6 +315,19 @@ export function LogForm({
             }
           }}
         >
+          {(title.media === "show" || title.media === "game") && (item?.runs.length ?? 0) > 0 && (
+            <label className={log.field}>
+              Continue a run
+              <select value={runId} onChange={event => setRunId(event.target.value)}>
+                <option value="">Choose a run</option>
+                <option value="new">Start a new run</option>
+                {item?.runs.map((run, index) => (
+                  <option value={run.id} key={run.id}>{describeRun(run, index)}</option>
+                ))}
+              </select>
+              {hasRuns && (!runId || invalidRunSelection) && <small>{invalidRunSelection ? "That run is no longer available. Choose another run." : "Select a saved run or start a new one."}</small>}
+            </label>
+          )}
           {title.media === "show" && (
             <label className={log.field}>
               Episode
@@ -311,8 +336,8 @@ export function LogForm({
                 required
                 defaultValue={nextUnwatched(
                   title,
-                  item?.runs[0]?.watchedEpisodeIds ?? [],
-                  item?.runs[0]?.skippedEpisodeIds ?? [],
+                  chosenRun?.watchedEpisodeIds ?? [],
+                  chosenRun?.skippedEpisodeIds ?? [],
                 )}
               >
                 {title.episodes?.map((e) => (
@@ -396,7 +421,7 @@ export function LogForm({
               {error}
             </p>
           )}
-          <button disabled={busy} className="button full">
+          <button disabled={busy || (hasRuns && (!runId || invalidRunSelection))} className="button full">
             <Check size={17} />
             {busy ? "Saving…" : "Save to journal"}
           </button>

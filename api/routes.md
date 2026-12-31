@@ -17,10 +17,11 @@ All routes use `/api`; `/api/v1` is a compatibility alias. Private routes accept
 | Companion | GET `/assistant/state`, POST `/assistant/messages` `{text,requestId}`, POST `/assistant/actions/{id}/confirm` or `/reject`, POST `/assistant/reset` |
 | Imports | POST `/imports/preview` `{source,csv}`, GET `/imports`, POST `/imports/{id}/rows/{rowId}/match`, POST `/imports/{id}/commit`; returned `pollUrl` identifies owner-scoped job status |
 | Capture/Steam pilot | GET `/connections`, GET `/connections/observations`, POST `/connections/capture`, `/connections/observations/{id}/confirm`, `/connections/steam/preview` |
-| Plans | GET/POST `/plans`; GET `/plans/{id}`; POST `/{id}/shortlist`, `/{id}/rsvp`; GET/POST `/{id}/discussion` |
+| Plans | GET/POST `/plans`; GET `/plans/{id}`; POST `/{id}/shortlist`, `/{id}/vote` (one titleId per member, empty clears), `/{id}/rsvp`; GET/POST `/{id}/discussion` |
+| Private journal | GET `/journal?year=2026` or `year=unknown`. Active events for the authenticated account only. Dates retain the original precision. |
 | Inbox | GET `/notifications` returns private persisted invitations |
 
-Progress writes require stable command IDs, base version, title/change, audience, spoiler and observed date/time. Import and capture writes are private and confirmed. An imported show without episode identity must not invent per-episode history. Background import commit is durable and executed with `ludex work`; scale-to-zero API does not act as a scheduler.
+Progress writes require stable command IDs, base version, title/change, audience, spoiler and observed date/time. Import and capture writes are private and confirmed. An imported show without episode identity must not invent per-episode history. Background import commit is durable and executed with `ludex work`; the Render Blueprint enables an embedded consumer while the web process is awake.
 
 Cloud AI requires operator configuration and per-user context consent. Conversation reset deletes messages/proposals/embedding cache but preserves spending ledgers. Source citations are restricted to retrieved permitted records. Do not infer actual Azure runtime verification from fixtures.
 

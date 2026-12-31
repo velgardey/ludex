@@ -27,8 +27,9 @@ export function nextEpisodeId(
   title: CatalogHit,
   item?: LibraryItem,
   now = new Date().toISOString(),
+  runId?: string,
 ) {
-  const run = item?.runs.at(-1);
+  const run = runId ? item?.runs.find((candidate) => candidate.id === runId) : item?.runs.length === 1 ? item.runs[0] : undefined;
   return [...(title.episodes ?? [])]
     .sort((a, b) => a.order - b.order)
     .find(

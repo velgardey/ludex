@@ -20,12 +20,14 @@ import {
   MediaFilters,
 } from "../../ui";
 import { colors, mediaAccent } from "../../theme";
+import { JournalCalendar } from "../../features/JournalCalendar";
 export default function Library() {
   const { session, library, catalog, pending, store, refresh } = useLudex();
   const [query, setQuery] = useState("");
   const [media, setMedia] = useState("all");
   const [filter, setFilter] = useState("all");
   const [density, setDensity] = useState("list");
+  const [showDiary, setShowDiary] = useState(false);
   useEffect(() => {
     store
       ?.draft<{ filter: string; density: string }>("library-view")
@@ -71,6 +73,10 @@ export default function Library() {
           style={styles.search}
         />
         <MediaFilters value={media} onChange={setMedia} />
+        <Button icon="calendar-month-outline" onPress={() => setShowDiary((value) => !value)} accessibilityState={{ expanded: showDiary }}>
+          {showDiary ? "Hide diary and stats" : "Diary and stats"}
+        </Button>
+        {showDiary ? <JournalCalendar /> : null}
         <View
           style={{
             flexDirection: "row",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { router } from "expo-router";
+import { Pressable, Share, StyleSheet, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { Button, Text, TextInput } from "react-native-paper";
 import { LudexError } from "@ludex/client";
 import type { CatalogHit } from "@ludex/domain";
@@ -15,9 +15,18 @@ import { useLudex } from "../state";
 import { Heading, Page } from "../ui";
 import { colors, type } from "../theme";
 
+type PlanNotification = {
+  id: string;
+  kind: string;
+  body: { title?: string; planId?: string };
+  readAt?: string | null;
+  createdAt: string;
+};
+
 export default function PlansScreen() {
-  const { client, ready, session, catalog } = useLudex();
-  return <PlansContent key={session?.user.id ?? "guest"} client={client} ready={ready} userId={session?.user.id ?? null} catalog={catalog} />;
+  const { client, ready, session, catalog, library } = useLudex();
+  const params = useLocalSearchParams<{ planId?: string }>();
+  return <PlansContent key={session?.user.id ?? "guest"} client={client} ready={ready} userId={session?.user.id ?? null} catalog={catalog} library={library} initialPlanId={params.planId} />;
 }
 
 function PlansContent({
@@ -25,11 +34,15 @@ function PlansContent({
   ready,
   userId,
   catalog,
+  library,
+  initialPlanId,
 }: {
   client: ReturnType<typeof useLudex>["client"];
   ready: boolean;
   userId: string | null;
   catalog: CatalogHit[];
+  library: ReturnType<typeof useLudex>["library"];
+  initialPlanId?: string;
 }) {
   const api = useMemo(() => createConnectionsClient(client), [client]);
   const [plans, setPlans] = useState<PlanSummary[]>([]);
@@ -43,6 +56,9 @@ function PlansContent({
   const [notice, setNotice] = useState("");
   const [title, setTitle] = useState("");
   const [memberIds, setMemberIds] = useState("");
+  const [inviteQuery, setInviteQuery] = useState("");
+  const [inviteResults, setInviteResults] = useState<{ id: string; displayName: string }[]>([]);
+  const [selectedInvitees, setSelectedInvitees] = useState<{ id: string; displayName: string }[]>([]);
   const [startsAt, setStartsAt] = useState("");
   const [candidateQuery, setCandidateQuery] = useState("");
   const [candidateId, setCandidateId] = useState("");
@@ -50,7 +66,34 @@ function PlansContent({
   const [scopeKind, setScopeKind] = useState<"none" | "episodes" | "milestone">("none");
   const [scopeTitleId, setScopeTitleId] = useState("");
   const [scopeIds, setScopeIds] = useState("");
+  const [notificationsState, setNotificationsState] = useState<{ owner: string; items: PlanNotification[] } | null>(null);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsError, setNotificationsError] = useState("");
   const listVersion = useRef(0);
+  const notificationsVersion = useRef(0);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!ready || !userId) return;
+    const owner = userId;
+    const request = ++notificationsVersion.current;
+    setNotificationsLoading(true);
+    setNotificationsError("");
+    try {
+      const items = await client.request<PlanNotification[]>("/notifications");
+      if (request === notificationsVersion.current) setNotificationsState({ owner, items });
+    } catch (cause) {
+      if (request === notificationsVersion.current) setNotificationsError(errorText(cause, "Notifications could not be loaded."));
+    } finally {
+      if (request === notificationsVersion.current) setNotificationsLoading(false);
+    }
+  }, [client, ready, userId]);
+
+  useEffect(() => {
+    setNotificationsState(null);
+    setNotificationsError("");
+    if (ready && userId) void refreshNotifications();
+    return () => { notificationsVersion.current++; };
+  }, [ready, refreshNotifications, userId]);
 
   const refreshPlans = useCallback(async () => {
     if (!ready || !userId) return false;
@@ -63,6 +106,7 @@ function PlansContent({
       setPlans(result);
       setLoadedOwner(userId);
       setSelectedId((existing) => result.some((plan) => plan.id === existing) ? existing : result[0]?.id ?? "");
+      if (initialPlanId && result.some(plan => plan.id === initialPlanId)) setSelectedId(initialPlanId);
       return true;
     } catch (cause) {
       if (current === listVersion.current) setError(errorText(cause, "Plans could not be loaded."));
@@ -70,12 +114,23 @@ function PlansContent({
     } finally {
       if (current === listVersion.current) setLoading(false);
     }
-  }, [api, ready, userId]);
+  }, [api, initialPlanId, ready, userId]);
 
   useEffect(() => {
     if (ready && userId) void refreshPlans();
     return () => { listVersion.current++; };
   }, [ready, refreshPlans, userId]);
+
+  useEffect(() => {
+    if (!inviteQuery.trim()) { setInviteResults([]); return; }
+    let active = true;
+    const timer = setTimeout(() => {
+      void client.discoverUsers(inviteQuery.trim()).then(users => {
+        if (active) setInviteResults(users.filter(person => person.id !== userId && !selectedInvitees.some(value => value.id === person.id)).slice(0, 8));
+      }).catch(() => { if (active) setInviteResults([]); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [client, inviteQuery, selectedInvitees, userId]);
 
   useEffect(() => {
     if (!ready || !userId || loadedOwner !== userId || !selectedId) return;
@@ -107,7 +162,7 @@ function PlansContent({
       setError("Give this plan a title between 1 and 100 characters.");
       return;
     }
-    const ids = [...new Set(memberIds.split(/[\n,]+/).map((id) => id.trim()).filter(Boolean))].filter((id) => id !== userId);
+    const ids = [...new Set([...selectedInvitees.map(person => person.id), ...memberIds.split(/[\n,]+/).map((id) => id.trim()).filter(Boolean)])].filter((id) => id !== userId);
     if (ids.length > 7) {
       setError("A plan can include up to seven invited members, plus you.");
       return;
@@ -128,6 +183,7 @@ function PlansContent({
       const created = await api.createPlan({ title: cleanTitle, memberIds: ids, startsAt: isoStart });
       setTitle("");
       setMemberIds("");
+      setSelectedInvitees([]);
       setStartsAt("");
       setSelectedId(created.id);
       await refreshPlans();
@@ -170,6 +226,22 @@ function PlansContent({
       setNotice("Added to the shortlist.");
     } catch (cause) {
       setError(errorText(cause, "This title could not be added."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function voteFor(titleId: string) {
+    if (!selectedId || !userId || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await api.votePlan(selectedId, titleId);
+      const refreshed = await api.readPlan(selectedId);
+      setDetailState({ key: `${userId}:${selectedId}`, value: refreshed });
+      setNotice(titleId ? "Vote saved." : "Vote cleared.");
+    } catch (cause) {
+      setError(errorText(cause, "Your vote could not be saved."));
     } finally {
       setSaving(false);
     }
@@ -228,6 +300,22 @@ function PlansContent({
           {error ? <View style={local.error}><Text style={local.errorText}>{error}</Text><Button compact onPress={() => void refreshPlans()}>Refresh plans</Button></View> : null}
           {notice ? <Text style={local.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
           {!currentOwner && loading ? <Text style={local.muted} accessibilityLiveRegion="polite">Loading your plans…</Text> : null}
+          {currentOwner ? <View style={local.card}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={local.sectionLabel}>NOTIFICATIONS · {notificationsState?.owner === userId ? notificationsState.items.length : "—"}</Text>
+              <Button compact accessibilityLabel="Refresh notifications" onPress={() => void refreshNotifications()} disabled={notificationsLoading}>{notificationsLoading ? "Loading…" : "Refresh"}</Button>
+            </View>
+            {notificationsError ? <Text style={local.errorText} accessibilityRole="alert">{notificationsError}</Text> : null}
+            {notificationsLoading && notificationsState?.owner !== userId ? <Text style={local.muted} accessibilityLiveRegion="polite">Loading your notifications…</Text> : null}
+            {!notificationsLoading && !notificationsError && notificationsState?.owner === userId && !notificationsState.items.length ? <Text style={local.muted}>You’re all caught up. Shared plan invitations appear here.</Text> : null}
+            {notificationsState?.owner === userId ? notificationsState.items.map((item) => <View key={item.id} style={local.notificationRow}>
+              <Text style={local.metadata}>{new Date(item.createdAt).toLocaleString()}</Text>
+              <Text style={local.rowTitle}>{item.body?.title ?? item.kind.replaceAll("-", " ")}</Text>
+              {item.body?.planId ? <Button compact mode="outlined" accessibilityRole="button" accessibilityLabel={`Open shared plan ${item.body.title ?? item.body.planId}`} onPress={() => { setSelectedId(item.body.planId!); setNotice(""); }}>
+                Open shared plan
+              </Button> : null}
+            </View>) : null}
+          </View> : null}
           {currentOwner ? (
             <>
               <View style={local.card}>
@@ -244,7 +332,9 @@ function PlansContent({
                 <Text style={local.sectionLabel}>START SOMETHING</Text>
                 <TextInput mode="outlined" label="Plan title" value={title} onChangeText={setTitle} maxLength={100} outlineColor={colors.outline} activeOutlineColor={colors.coral} textColor={colors.pearl} style={local.input} />
                 <TextInput mode="outlined" label="Start time · ISO 8601 · optional" value={startsAt} onChangeText={setStartsAt} placeholder="2026-10-09T18:30:00+05:30" outlineColor={colors.outline} activeOutlineColor={colors.coral} textColor={colors.pearl} placeholderTextColor={colors.muted} style={local.input} />
-                <TextInput mode="outlined" label="Invite member IDs · up to 7, comma-separated" value={memberIds} onChangeText={setMemberIds} multiline outlineColor={colors.outline} activeOutlineColor={colors.coral} textColor={colors.pearl} placeholderTextColor={colors.muted} style={local.input} />
+                <TextInput mode="outlined" label="Find people to invite · up to 7" value={inviteQuery} onChangeText={setInviteQuery} outlineColor={colors.outline} activeOutlineColor={colors.coral} textColor={colors.pearl} placeholderTextColor={colors.muted} style={local.input} />
+                {selectedInvitees.map(person => <Pressable key={person.id} onPress={() => setSelectedInvitees(current => current.filter(value => value.id !== person.id))} style={local.catalogChoice}><Text style={local.rowTitle}>{person.displayName} · Remove</Text></Pressable>)}
+                {inviteResults.map(person => <Pressable key={person.id} onPress={() => { setSelectedInvitees(current => [...current, person]); setInviteQuery(""); }} style={local.catalogChoice}><Text style={local.rowTitle}>{person.displayName}</Text></Pressable>)}
                 <Button mode="contained" disabled={saving || !title.trim()} onPress={() => void createPlan()}>{saving ? "Saving…" : "Create plan"}</Button>
               </View>
 
@@ -254,6 +344,7 @@ function PlansContent({
                     <Text style={local.sectionLabel}>{dateLabel(detail.startsAt)} · SHARED PLAN</Text>
                     <Text style={local.heroTitle}>{detail.title}</Text>
                     <Text style={local.muted}>{detail.startsAt ? formatDateTime(detail.startsAt) : "Choose a time together."}</Text>
+                    <Button mode="outlined" onPress={() => void Share.share({ message: `Join my Ludex plan: ludex://plans?planId=${encodeURIComponent(detail.id)}` })}>Share invite link</Button>
                     <View style={local.choiceRow}>
                       {(["yes", "maybe", "no"] as const).map((value) => (
                         <Button key={value} mode={selectedPlan.rsvp === value ? "contained" : "outlined"} compact onPress={() => void changeRsvp(value)} disabled={saving}>{value === "yes" ? "I’m in" : value[0].toUpperCase() + value.slice(1)}</Button>
@@ -264,7 +355,16 @@ function PlansContent({
                     <Text style={local.sectionLabel}>THE RUNNING ORDER · {detail.candidates.length} / 12</Text>
                     {!detail.candidates.length ? <Text style={local.muted}>No titles on the list yet. Add a possibility for the group.</Text> : detail.candidates.map((candidate, index) => {
                       const hit = catalog.find((item) => item.id === candidate.titleId);
-                      return <View key={candidate.titleId} style={local.candidate}><Text style={local.metadata}>{String(index + 1).padStart(2, "0")}</Text><View style={{ flex: 1 }}><Text style={local.rowTitle}>{hit?.title ?? "Saved title"}</Text><Text style={local.muted}>{hit ? `${mediaLabel(hit.media)} · ${hit.year ?? "Year unknown"}` : "In the Ludex catalog"}</Text></View></View>;
+                      return <View key={candidate.titleId} style={local.candidate}>
+                        <Text style={local.metadata}>{String(index + 1).padStart(2, "0")}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={local.rowTitle}>{candidate.title ?? hit?.title ?? "Saved title"}</Text>
+                          <Text style={local.muted}>{hit ? `${mediaLabel(hit.media)} · ${hit.year ?? "Year unknown"}` : "In the Ludex catalog"} · {candidate.votes ?? 0} votes</Text>
+                        </View>
+                        <Button compact mode={candidate.voted ? "contained-tonal" : "outlined"} disabled={saving} onPress={() => void voteFor(candidate.voted ? "" : candidate.titleId)}>
+                          {candidate.voted ? "Clear vote" : "Vote"}
+                        </Button>
+                      </View>;
                     })}
                     {detail.candidates.length < 12 ? (
                       <>
@@ -296,7 +396,17 @@ function PlansContent({
                             })} style={[local.catalogChoice, selected ? local.selectedRow : null]}><Text style={local.rowTitle}>{episode.title || `Episode ${episode.order}`}</Text><Text style={local.muted}>{episode.id}</Text></Pressable>;
                           })}</View> : <Text style={local.muted}>This series has no catalog episode list available.</Text>;
                         })() : null}
-                        {scopeKind === "milestone" ? <TextInput mode="outlined" label="Required milestone IDs · comma-separated" value={scopeIds} onChangeText={setScopeIds} outlineColor={colors.outline} activeOutlineColor={colors.coral} textColor={colors.pearl} style={local.input} /> : null}
+                        {scopeKind === "milestone" && scopeTitleId ? (() => {
+                          const saved = library.find(item => item.titleId === scopeTitleId);
+                          const ids = [...new Set(saved?.runs.flatMap(run => run.milestoneIds) ?? [])];
+                          return ids.length ? <View style={local.episodeList}>{ids.map((id, index) => {
+                            const selected = scopeIds.split(/[\n,]+/).map(value => value.trim()).includes(id);
+                            return <Pressable key={id} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={() => setScopeIds(current => {
+                              const values = current.split(/[\n,]+/).map(value => value.trim()).filter(Boolean);
+                              return (selected ? values.filter(value => value !== id) : [...values, id]).join(", ");
+                            })} style={[local.catalogChoice, selected ? local.selectedRow : null]}><Text style={local.rowTitle}>Milestone {index + 1}</Text></Pressable>;
+                          })}</View> : <Text style={local.muted}>No milestones recorded for this game yet.</Text>;
+                        })() : null}
                         <Text style={local.muted}>Ludex hides your message from members until each required item is in their progress.</Text>
                       </>
                     ) : null}
@@ -365,6 +475,7 @@ const local = StyleSheet.create({
   heroTitle: { ...type.title, color: colors.pearl, fontSize: 20 },
   choiceRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 4 },
   candidate: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.outline },
+  notificationRow: { gap: 5, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.outline },
   catalogChoice: { padding: 9, borderWidth: 1, borderColor: colors.outline, borderRadius: 6, backgroundColor: colors.raised },
   sourceChoice: { minHeight: 36, justifyContent: "center", paddingHorizontal: 11, borderWidth: 1, borderColor: colors.outline, borderRadius: 20 },
   sourceChoiceSelected: { backgroundColor: colors.lime, borderColor: colors.lime },

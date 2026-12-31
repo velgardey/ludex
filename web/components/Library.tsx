@@ -1,9 +1,13 @@
 "use client";
+import { posterMotion } from "../posterMotion";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Plus, Star, Rows, GridFour, Sparkle } from "@phosphor-icons/react";
-import type { CatalogHit, LibraryItem } from "@ludex/client";
+import type { CatalogHit, LibraryItem, LudexClient } from "@ludex/client";
 import { recommendBacklog } from "@ludex/domain";
+import { StreamingReminders } from "./StreamingReminders";
+import { Diary } from "./Diary";
 import { Artwork, Empty } from "./Primitives";
+import { tonightPicks } from "../tonight";
 
 const formats = { All: "", Films: "movie", Series: "show", Games: "game" };
 const viewKey = "ludex-library-view";
@@ -33,6 +37,8 @@ function progressLabel(media: CatalogHit["media"], item: LibraryItem) {
 }
 
 export function Library({
+  client,
+  owner,
   onAsk,
   catalog,
   items,
@@ -43,6 +49,8 @@ export function Library({
   isPreview,
 }: {
   catalog: CatalogHit[];
+  client: LudexClient;
+  owner?: string;
   items: LibraryItem[];
   onAsk: (prompt: string) => void;
   onTitle: (t: CatalogHit) => void;
@@ -56,6 +64,7 @@ export function Library({
   const [query, setQuery] = useState("");
   const [decade, setDecade] = useState("");
   const [sort, setSort] = useState("recent");
+  const [tonightLimit, setTonightLimit] = useState(60);
   const savedView = useSyncExternalStore(subscribe, readView, () => "grid");
   const [view, setView] = useState<string>();
   const density = view ?? savedView;
@@ -105,6 +114,14 @@ export function Library({
   const suggestions = picks
     .filter((p) => matches(p.title))
     .slice(0, 3);
+  const continuing = actual
+    .filter((t) => {
+      const state = byId.get(t.id)?.state;
+      return state === "active" || state === "paused";
+    })
+    .sort((a, b) => (Date.parse(byId.get(b.id)?.updatedAt ?? "") || 0) - (Date.parse(byId.get(a.id)?.updatedAt ?? "") || 0))
+    .slice(0, 3);
+  const tonight = tonightPicks(actual, items, tonightLimit).slice(0, 3);
   return (
     <>
       <div className="page-heading">
@@ -123,6 +140,30 @@ export function Library({
           Log something
         </button>
       </div>
+      {!isPreview && (continuing.length > 0 || tonight.length > 0) && (
+        <section className="next-picks" aria-label="Continue and tonight picks">
+          {continuing.length > 0 && <div>
+            <h2>Continue</h2>
+            <p>Pick up a title already in progress.</p>
+            {continuing.map((title) => <button key={title.id} onClick={() => onTitle(title)}>
+              <strong>{title.title}</strong><span>{byId.get(title.id)?.state === "paused" ? "Paused" : "In progress"}</span>
+            </button>)}
+          </div>}
+          <div>
+            <h2>Tonight</h2>
+            <label>Available time
+              <select aria-label="Tonight available time" value={tonightLimit} onChange={(event) => setTonightLimit(Number(event.target.value))}>
+                <option value={30}>30 minutes</option><option value={60}>1 hour</option><option value={120}>2 hours</option><option value={0}>Any time</option>
+              </select>
+            </label>
+            {tonight.length ? tonight.map(({ title, minutes }) => <button key={title.id} onClick={() => onTitle(title)}>
+              <strong>{title.title}</strong><span>{minutes} min · Your saved runtime</span>
+            </button>) : <p>No planned film or series episode has a listed runtime within that limit.</p>}
+          </div>
+        </section>
+      )}
+      {owner && <StreamingReminders key={owner} owner={owner} client={client} onTitle={onTitle} />}
+      {!isPreview && <Diary client={client} onTitle={onTitle} />}
       <div className="content-toolbar">
         <div className="segmented" role="group" aria-label="Format">
           {Object.entries(formats).map(([label, value]) => (
@@ -255,6 +296,7 @@ export function Library({
               <article key={t.id} className="library-work">
                 <button
                   className="library-cover"
+                  {...posterMotion}
                   aria-label={`Open ${t.title}`}
                   onClick={() => onTitle(t)}
                 >
@@ -282,6 +324,12 @@ export function Library({
                     )}
                   </p>
                   {i && progressLabel(t.media, i) && <p>{progressLabel(t.media, i)}</p>}
+                  {i?.state === "planned" && <label className="prewatch-note">Private pre-watch note
+                    <textarea aria-label={`Private pre-watch note for ${t.title}`} rows={2} maxLength={4000} defaultValue={i.note ?? ""} placeholder="What are you looking forward to?" onBlur={(event) => {
+                      const note = event.currentTarget.value.trim();
+                      if (note !== (i.note ?? "")) onEdit(t, { note });
+                    }} />
+                  </label>}
                   {i && (
                     <select
                       aria-label={`Rate ${t.title}`}

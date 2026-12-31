@@ -63,7 +63,7 @@ test("all four destinations and title controls use the loaded interface family",
   await expect(
     page.getByRole("button", { name: "Log film", exact: true }),
   ).toBeVisible();
-  const font = await page.locator(".modal").evaluate((el) => ({
+  const font = await page.getByRole("dialog").evaluate((el) => ({
     heading: getComputedStyle(el.querySelector("h2")!).fontFamily,
     button: getComputedStyle(el.querySelector("button")!).fontFamily,
     body: getComputedStyle(document.body).fontFamily,

@@ -343,6 +343,20 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	if len(logged) != 1 || logged[0]["rating"] != 0.5 {
 		t.Fatalf("logged rating: %#v", logged)
 	}
+	readJournal := func(token string) []journalEntry {
+		resp := callJSON(t, app, http.MethodGet, "/api/journal?year=2026", nil, token)
+		var entries []journalEntry
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &entries) != nil {
+			t.Fatal(resp.Body.String())
+		}
+		return entries
+	}
+	if entries := readJournal(alice.Token); len(entries) != 1 || entries[0].Date != "2026-10-07" || entries[0].Rating == nil || *entries[0].Rating != 0.5 {
+		t.Fatalf("unexpected calendar entries: %+v", entries)
+	}
+	if len(readJournal(bob.Token)) != 0 {
+		t.Fatal("journal crossed accounts")
+	}
 	firstBody := decodeMap(t, first)
 	if firstBody["status"] != "accepted" || firstBody["version"] != float64(1) {
 		t.Fatalf("first progress result = %#v", firstBody)
@@ -374,6 +388,25 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	activity := items[0].(map[string]any)
 	if activity["detailHidden"] != true || activity["note"] != nil || activity["rating"] != nil {
 		t.Fatalf("unearned episode spoiler leaked: %#v", activity)
+	}
+
+	// Older clients can send a reply with no explicit spoiler scope.
+	parentID := activity["id"].(string)
+	postReply := callJSON(t, app, http.MethodPost, "/api/social/reply", map[string]any{
+		"commandId": "episode-reply", "activityId": parentID, "text": "Ending details", "spoiler": map[string]any{"kind": "none"},
+	}, alice.Token)
+	if postReply.Code != http.StatusOK {
+		t.Fatal(postReply.Body.String())
+	}
+	for _, viewer := range []struct {
+		token  string
+		hidden bool
+	}{{bob.Token, true}, {alice.Token, false}} {
+		result := callJSON(t, app, http.MethodGet, "/api/social/replies?activityId="+parentID, nil, viewer.token)
+		var thread []Reply
+		if json.Unmarshal(result.Body.Bytes(), &thread) != nil || len(thread) != 1 || thread[0].DetailHidden != viewer.hidden || (thread[0].Text == nil) != viewer.hidden {
+			t.Fatalf("reply did not respect parent scope: %s", result.Body.String())
+		}
 	}
 
 	// Command IDs are local to an account. A private entry can have the
@@ -413,6 +446,9 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	library := callJSON(t, app, http.MethodGet, "/api/library", nil, alice.Token)
 	if library.Code != http.StatusOK {
 		t.Fatalf("library status = %d; body=%s", library.Code, library.Body.String())
+	}
+	if len(readJournal(alice.Token)) != 0 {
+		t.Fatal("retracted entry still in calendar")
 	}
 	libraryItems := libraryValue(t, library)
 	if len(libraryItems) != 1 || libraryItems[0]["state"] != "planned" || len(libraryItems[0]["runs"].([]any)) != 0 {

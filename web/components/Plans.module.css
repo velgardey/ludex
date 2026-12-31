@@ -646,3 +646,6 @@
     transition: none;
   }
 }
+.candidate { flex-wrap: wrap; }
+.vote { margin-left:auto; padding:9px 15px; background:#f1d8ff18; border:1px solid #ffe3ff35; border-radius:18px; color:inherit; min-height:42px; }
+.vote[aria-pressed=true] { color:#271a2c; background:#ffceb9; }

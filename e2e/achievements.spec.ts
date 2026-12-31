@@ -15,7 +15,7 @@ test("game achievements persist privately and separately from a playthrough", as
   const headers = { Authorization: `Bearer ${session.token}` };
   try {
     await page.addInitScript(value => localStorage.setItem("ludex-session", JSON.stringify(value)), session);
-    await page.goto("/title/?id=igdb:game:113112");
+    await page.goto("/title/?id=b460f5f2-7c36-4ef9-94df-6314b6500005");
     const panel = page.getByRole("region", { name: "Game achievements" });
     await panel.getByLabel("Achievement name").fill("Escape: First try");
     await panel.getByRole("button", { name: "Add achievement" }).click();

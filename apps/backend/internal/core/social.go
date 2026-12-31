@@ -168,6 +168,10 @@ func (a *App) readFeed(ctx context.Context, p Principal, query url.Values) (Acti
 			return ActivityPage{}, badRequest("invalid-feed-limit")
 		}
 	}
+	mode := query.Get("mode")
+	if mode != "" && mode != "reviews" && mode != "conversations" && mode != "liked" {
+		return ActivityPage{}, badRequest("invalid-feed-mode")
+	}
 	media := query.Get("media")
 	if media != "" && media != "movie" && media != "show" && media != "game" {
 		return ActivityPage{}, badRequest("invalid-media")
@@ -186,7 +190,7 @@ func (a *App) readFeed(ctx context.Context, p Principal, query url.Values) (Acti
 		if err != nil {
 			return ActivityPage{}, badRequest("invalid-cursor")
 		}
-		if payload.Viewer != p.UserID || payload.Revision != revision || payload.Filter != filter || payload.Media != media || payload.CircleID != circleID {
+		if payload.Viewer != p.UserID || payload.Revision != revision || payload.Filter != filter || payload.Mode != mode || payload.Media != media || payload.CircleID != circleID {
 			return ActivityPage{}, conflict("cursor-invalidated")
 		}
 		after = payload.After
@@ -248,6 +252,11 @@ func (a *App) readFeed(ctx context.Context, p Principal, query url.Values) (Acti
 		if err != nil {
 			return ActivityPage{}, err
 		}
+		if mode == "reviews" && (activity.Kind != "review" || activity.DetailHidden) ||
+			mode == "liked" && !activity.LikedByViewer ||
+			mode == "conversations" && activity.ReplyCount == 0 {
+			continue
+		}
 		items = append(items, activity)
 		if len(items) > limit {
 			break
@@ -257,7 +266,7 @@ func (a *App) readFeed(ctx context.Context, p Principal, query url.Values) (Acti
 	if len(items) > limit {
 		last := items[limit-1]
 		page.Items = items[:limit]
-		cursor, err := a.encodeCursor(feedCursor{Viewer: p.UserID, Revision: revision, Filter: filter, Media: media, CircleID: circleID, After: last.PublishedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID})
+		cursor, err := a.encodeCursor(feedCursor{Viewer: p.UserID, Revision: revision, Filter: filter, Media: media, Mode: mode, CircleID: circleID, After: last.PublishedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID})
 		if err != nil {
 			return ActivityPage{}, err
 		}
@@ -547,6 +556,7 @@ func (a *App) policyRevision(ctx context.Context) (int64, error) {
 }
 
 type feedCursor struct {
+	Mode     string `json:"mode,omitempty"`
 	Viewer   string `json:"viewer"`
 	Revision int64  `json:"revision"`
 	Filter   string `json:"filter"`

@@ -57,35 +57,43 @@ export function Artwork({
 }) {
   const enabled = useContext(ArtworkEnabled);
   if (!title) return <div className={`artwork ${className}`} />;
+  const src = backdrop
+    ? (title.backdrop ?? title.artwork ?? "/art/lounge.webp")
+    : title.artwork;
   return (
     <div
       className={`artwork ${className}`}
       style={{ backgroundColor: "#272334" }}
       data-media={title.media}
     >
-      {enabled && (
-        backdrop
-          ? (title.backdrop ?? title.artwork ?? "/art/lounge.webp")
-          : title.artwork
-      ) ? (
+      {enabled && src && (
         <Image
-          key={title.id}
+          key={src}
           fill
           unoptimized
           sizes="(max-width:760px) 90vw, 640px"
-          src={
-            (backdrop
-              ? (title.backdrop ?? title.artwork ?? "/art/lounge.webp")
-              : title.artwork)!
-          }
+          src={src}
           alt={backdrop ? "" : `${title.title} artwork`}
           loading="lazy"
-          onError={(e) => {
-            e.currentTarget.style.visibility = "hidden";
+          onLoad={(event) => {
+            event.currentTarget.dataset.loaded = "true";
+          }}
+          onError={(event) => {
+            delete event.currentTarget.dataset.loaded;
           }}
         />
-      ) : null}
-      <span className="art-fallback">{title.title}</span>
+      )}
+      <span className="art-fallback" aria-hidden="true">
+        {!backdrop && (
+          <span className="art-signature" data-length={title.title.length > 45 ? "long" : title.title.length > 22 ? "medium" : "short"}>
+            {title.title}
+            <svg viewBox="0 0 160 14" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M1 11Q59 -4 151 4Q166 6 151 7Q84 4 4 13Z" />
+              <path d="M49 13Q88 6 134 9Q94 9 49 13Z" />
+            </svg>
+          </span>
+        )}
+      </span>
     </div>
   );
 }
