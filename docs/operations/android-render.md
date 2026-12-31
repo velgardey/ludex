@@ -56,6 +56,8 @@ See [Expo monorepos](https://docs.expo.dev/build-reference/build-with-monorepos/
 
 ## GitHub Actions APK builds
 
+Download the [latest signed Android test APK](https://github.com/velgardey/ludex/releases/download/android-preview/Ludex.apk) and its [checksum](https://github.com/velgardey/ludex/releases/download/android-preview/Ludex.apk.sha256). Successful builds from pushes to `main` update the public `android-preview` prerelease. Other branches and manual runs produce Actions artifacts only.
+
 The [Android APK workflow](../../.github/workflows/android-apk.yml) runs on every branch or tag push. You can also start it from **Actions → Android APK → Run workflow**. It uses Expo prebuild and Gradle on GitHub. No Expo account or EAS token is needed for this path.
 
 1. In **Settings → Secrets and variables → Actions → Variables**, set `EXPO_PUBLIC_API_URL` if you change the API address. The default is `https://ludex-dk8g.onrender.com/api`. This URL is public and included in the APK.
