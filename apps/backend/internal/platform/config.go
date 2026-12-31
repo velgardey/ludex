@@ -43,6 +43,11 @@ func LoadEnv(path string) error {
 	return scanner.Err()
 }
 func PoolConfig(url string, max int32) (*pgxpool.Config, error) {
+	// A misspelled scheme can otherwise be parsed as keyword settings
+	// when the URL includes a parameter such as sslmode=verify-full.
+	if prefix, _, ok := strings.Cut(url, "://"); ok && !strings.Contains(prefix, "=") && prefix != "postgresql" && prefix != "postgres" {
+		return nil, fmt.Errorf("use a database URL starting with postgresql:// or postgres:// without quotes or a psql command")
+	}
 	c, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("invalid database connection configuration")
