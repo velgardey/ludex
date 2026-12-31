@@ -17,6 +17,7 @@ FROM alpine:3.23
 RUN test -s /etc/ssl/certs/ca-certificates.crt
 COPY --from=api /ludex /ludex
 COPY --from=web /src/out /site
+COPY --chmod=755 scripts/start-render.sh /start-render
 ENV LUDEX_ENV=production LUDEX_HOST=0.0.0.0 LUDEX_WEB_DIR=/site
 USER 65532:65532
 EXPOSE 10000
