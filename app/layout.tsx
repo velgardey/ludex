@@ -21,7 +21,6 @@ export const metadata: Metadata = {
   title: "Ludex · your life in stories",
   description:
     "A cinematic journal for your films, shows and games. Collect what stays with you.",
-  icons: { icon: "/icon.svg" },
 };
 export default function RootLayout({
   children,

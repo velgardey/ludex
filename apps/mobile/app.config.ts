@@ -20,6 +20,7 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: true,
     adaptiveIcon: {
       foregroundImage: "./assets/images/android-icon-foreground.png",
+      monochromeImage: "./assets/images/android-icon-monochrome.png",
       backgroundColor: "#160D20",
     },
     intentFilters: [
@@ -40,7 +41,7 @@ const config: ExpoConfig = {
       {
         backgroundColor: "#160D20",
         image: "./assets/images/android-icon-foreground.png",
-        imageWidth: 96,
+        imageWidth: 152,
       },
     ],
   ],
