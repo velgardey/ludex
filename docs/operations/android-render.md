@@ -53,3 +53,14 @@ The preview profile creates a signed APK. Use the existing Android keystore for 
 6. For Google Play, run `npx eas-cli@latest build --platform android --profile production`. This creates an AAB. Increment the Android version code for subsequent submissions. Prepare a public privacy policy URL and complete the Play data safety and account deletion requirements before publication.
 
 See [Expo monorepos](https://docs.expo.dev/build-reference/build-with-monorepos/), [APK builds](https://docs.expo.dev/build-reference/apk/) and [environment variables](https://docs.expo.dev/eas/environment-variables/manage/).
+
+## GitHub Actions APK builds
+
+The [Android APK workflow](../../.github/workflows/android-apk.yml) runs on every branch or tag push. You can also start it from **Actions → Android APK → Run workflow**. It uses Expo prebuild and Gradle on GitHub. No Expo account or EAS token is needed for this path.
+
+1. In **Settings → Secrets and variables → Actions → Variables**, set `EXPO_PUBLIC_API_URL` if you change the API address. The default is `https://ludex-dk8g.onrender.com/api`. This URL is public and included in the APK.
+2. Open a successful run. Download **Ludex-Android** under **Artifacts** within 14 days. Extract the ZIP, check the SHA-256 digest, and install the APK. The build contains the JavaScript bundle and runs without Metro.
+3. Without a signing secret, each run creates a temporary test key. Uninstall the previous test app before installing a build with a different key. This clears local app data. Sync important entries first.
+4. For updates on `main`, use a dedicated, backed-up test keystore. Set the repository **Secrets** named `ANDROID_KEYSTORE_BASE64` (base64 of the keystore file), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` (defaults to the store password). Protect the main branch and workflow edits. Keep the Google Play signing key separate. Other branches and tags always use temporary keys.
+
+If the Actions page is empty after a push by a GitHub integration, run the workflow manually or push from a normal Git checkout. Check that GitHub Actions is enabled for the repository.
