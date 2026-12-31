@@ -27,3 +27,13 @@ func TestAzureConfig(t *testing.T) {
 		t.Error("disabled AI should not use either key")
 	}
 }
+
+func TestAzureNeedsExplicitEndpoint(t *testing.T) {
+	t.Setenv("LUDEX_AI_ENABLED", "true")
+	t.Setenv("LUDEX_AZURE_OPENAI_API_KEY", "test-key")
+	t.Setenv("LUDEX_AZURE_OPENAI_ENDPOINT", "")
+	t.Setenv("AZURE_OPENAI_ENDPOINT", "")
+	if cfg := azureConfig(); cfg.AzureEnabled || cfg.AzureEndpoint != "" {
+		t.Error("an API key alone must not select an Azure resource")
+	}
+}

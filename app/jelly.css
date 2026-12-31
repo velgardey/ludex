@@ -339,7 +339,8 @@
 .pass-tabs:has(button:last-child[aria-pressed=true])::before { translate: calc(100% + 4px) 0; }
 .pass-tabs button { min-height:40px; border-radius:20px; font-size:13px; font-weight:600; color:var(--muted); }
 .pass-tabs button[aria-pressed=true] { color:var(--ink); }
-.pass-extra { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.pass-divider { display:flex; align-items:center; gap:12px; margin:16px 0; color:var(--muted); font-size:12px; }
+.pass-divider::before, .pass-divider::after { content:""; flex:1; height:1px; background:#ffffff29; }
 .entry-pass label { min-width:0; color:var(--orchid); font-size:13px; }
 .entry-pass .form-stack input:not([type=checkbox]) { min-width:0; width:100%; min-height:48px; border-radius:16px; border:1px solid #876483; background:#180e21bf; box-shadow:inset 0 2px 4px #0b031453; font-size:16px; padding-inline:14px; }
 .entry-pass input::placeholder { color:#bfaac7; }
@@ -350,7 +351,6 @@
 .entry-pass .button { min-height:48px; font-size:14px; margin-top:2px; }
 .entry-pass [role=alert] { color:#ffc2b5; font-size:14px; }
 @media (max-width:420px) {
-  .pass-extra { grid-template-columns:1fr; }
   .ticket-art { top:45px; width:29%; right:6%; }
   .modal:has(.entry-pass) { max-height:92dvh; }
   .entry-pass .form-stack { gap:12px; }
@@ -391,7 +391,7 @@
 @media (prefers-reduced-motion:no-preference) {
   html:not(.reduce-motion) .ticket-art { animation:ticket-flip .56s ease-out; }
   html:not(.reduce-motion) .pass-tabs::before { transition:translate .35s var(--bounce); }
-  html:not(.reduce-motion) :is(.pass-extra,.entry-pass .form-stack,.settings-list section,.empty-state,.program-row) { animation:glass-rise .34s var(--ease) backwards; }
+  html:not(.reduce-motion) :is(.entry-pass .form-stack,.settings-list section,.empty-state,.program-row) { animation:glass-rise .34s var(--ease) backwards; }
   html:not(.reduce-motion) :is(.settings-list section,.program-row):nth-child(2) { animation-delay:40ms; }
   html:not(.reduce-motion) :is(.settings-list section,.program-row):nth-child(3) { animation-delay:80ms; }
   html:not(.reduce-motion) :is(.settings-list section,.program-row):nth-child(n+4) { animation-delay:120ms; }

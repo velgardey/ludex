@@ -2,6 +2,7 @@ services:
   - type: web
     name: ludex
     runtime: docker
+    branch: main
     plan: free
     dockerfilePath: ./Dockerfile
     dockerContext: .
@@ -42,5 +43,35 @@ services:
         value: "4"
       - key: LUDEX_EMBEDDED_WORKER
         value: "true"
+      # Enter integration credentials privately in Render. For existing
+      # Blueprints, add new sync:false values in the service Environment.
+      - key: OMDB_API_KEY
+        sync: false
+      - key: STEAM_WEB_API_KEY
+        sync: false
+      - key: GOOGLE_ANDROID_CLIENT_ID
+        sync: false
+      - key: LUDEX_MODERATOR_EMAILS
+        sync: false
       - key: LUDEX_AI_ENABLED
-        value: "false"
+        value: "true"
+      - key: LUDEX_AZURE_OPENAI_ENDPOINT
+        sync: false
+      - key: LUDEX_AZURE_OPENAI_API_KEY
+        sync: false
+      - key: LUDEX_AZURE_OPENAI_CHAT_DEPLOYMENT
+        value: gpt-6-luna
+      - key: LUDEX_AZURE_OPENAI_EMBEDDING_DEPLOYMENT
+        value: text-embedding-3-large
+      # USD / 1M tokens. East US Data Zone, short context, standard processing.
+      # https://azure.microsoft.com/en-us/pricing/details/azure-openai/
+      - key: LUDEX_AI_INPUT_USD_PER_MILLION_TOKENS
+        value: "0.11"
+      - key: LUDEX_AI_OUTPUT_USD_PER_MILLION_TOKENS
+        value: "0.55"
+      - key: LUDEX_AI_EMBEDDING_USD_PER_MILLION_TOKENS
+        value: "0.143"
+      - key: LUDEX_AI_MAX_INPUT_TOKENS
+        value: "4000"
+      - key: LUDEX_AI_MAX_OUTPUT_TOKENS
+        value: "600"

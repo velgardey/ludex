@@ -1,7 +1,7 @@
 "use client";
 import { useContext, useEffect, useState } from "react";
 import {
-  Eye, EyeSlash, ArrowRight,
+  Eye, EyeSlash, ArrowRight, GoogleLogo,
   ArrowDown,
   ArrowUp,
   Check,
@@ -71,7 +71,21 @@ export function AuthForm({
         {config === undefined ? <p role="status">Loading sign-in options…</p>
           : !config?.localEnabled && !config?.googleEnabled ?
             <p role="alert">Couldn’t load sign-in options. <button className="text-button" onClick={() => {setConfig(undefined);setRetry(n=>n+1);}}>Retry</button></p>
-          : <><form className="form-stack" method="post"
+          : <>
+          {config.googleEnabled && (
+            <form className="form-stack" method="post" action={api + "/auth/google/start"}>
+              {signup && <label>Invite code
+                <input name="inviteCode" required placeholder="Beta invitation" autoComplete="off"
+                  value={inviteCode} onChange={e => setInvite(e.target.value)} />
+              </label>}
+              <button type="submit" disabled={busy || (signup && !inviteCode.trim())} className="button full">
+                <GoogleLogo size={21} weight="bold" aria-hidden />
+                {signup ? "Sign up with Google" : "Sign in with Google"}
+              </button>
+            </form>
+          )}
+          {config.googleEnabled && config.localEnabled && <p className="pass-divider">or use email</p>}
+          {config.localEnabled && <form className="form-stack" method="post"
             onSubmit={async e => {
               e.preventDefault();
               if (busy || !config.localEnabled) return;
@@ -81,19 +95,20 @@ export function AuthForm({
                 await onSubmit(mode, {
                   email: String(f.get("email")).trim(), password: String(f.get("password")),
                   displayName: String(f.get("displayName") ?? "").trim(),
-                  inviteCode: String(f.get("inviteCode") ?? "").trim(),
+                  inviteCode: signup ? inviteCode.trim() : "",
                 });
                 onClose();
               } catch (err) {
                 setError(err instanceof Error ? err.message : "Sign-in failed. Try again.");
               }
             }}>
-            {signup && <div className="pass-extra">
-              {config.localEnabled && <label>Your name<input name="displayName" required placeholder="Display name" autoComplete="nickname" /></label>}
-              <label>Invite code<input form={config.localEnabled ? undefined : "google-auth"} name="inviteCode" required placeholder="Beta invitation" autoComplete="off"
-                value={inviteCode} onChange={e => setInvite(e.target.value)} /></label>
-            </div>}
-            {config.localEnabled && <>
+            {signup && <>
+              <label>Your name<input name="displayName" required placeholder="Display name" autoComplete="nickname" /></label>
+              {!config.googleEnabled && <label>Invite code
+                <input name="inviteCode" required placeholder="Beta invitation" autoComplete="off"
+                  value={inviteCode} onChange={e => setInvite(e.target.value)} />
+              </label>}
+            </>}
               <label>Email<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label>
               <div className="pass-password">
                 <label>Password<input key={mode} name="password" required type={visible ? "text" : "password"}
@@ -104,15 +119,11 @@ export function AuthForm({
                 </button>
               </div>
               {error && <p role="alert" className="form-error">{error}</p>}
-              <button className="button full" disabled={busy}>
+              <button className={config.googleEnabled ? "button secondary full" : "button full"} disabled={busy || (signup && !inviteCode.trim())}>
                 {busy ? "Opening your journal…" : signup ? "Create my journal" : "Sign in to Ludex"}<ArrowRight size={18}/>
               </button>
-            </>}
-            {config.googleEnabled && <button form="google-auth" disabled={busy || (signup && !inviteCode.trim())} className="button secondary full">Continue with Google</button>}
-          </form>
-          {config.googleEnabled && <form hidden id="google-auth" method="post" action={api + "/auth/google/start"}>
-            {signup && config.localEnabled && <input type="hidden" name="inviteCode" value={inviteCode.trim()} />}
-          </form>}</>}
+          </form>}
+          </>}
       </div>
     </Modal>
   );

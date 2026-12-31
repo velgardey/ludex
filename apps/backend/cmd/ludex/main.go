@@ -251,13 +251,13 @@ func productRouter(app, ai, conn, plan http.Handler) http.Handler {
 // Prefer Ludex-specific variables while supporting existing deployments.
 func azureConfig() companion.Config {
 	cfg := companion.Config{
-		AzureEndpoint:       platform.Env("LUDEX_AZURE_OPENAI_ENDPOINT", platform.Env("AZURE_OPENAI_ENDPOINT", "https://thehub.services.ai.azure.com/openai/v1")),
+		AzureEndpoint:       platform.Env("LUDEX_AZURE_OPENAI_ENDPOINT", os.Getenv("AZURE_OPENAI_ENDPOINT")),
 		AzureDeployment:     platform.Env("LUDEX_AZURE_OPENAI_CHAT_DEPLOYMENT", platform.Env("AZURE_OPENAI_CHAT_DEPLOYMENT", "gpt-6-luna")),
 		EmbeddingDeployment: platform.Env("LUDEX_AZURE_OPENAI_EMBEDDING_DEPLOYMENT", platform.Env("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "text-embedding-3-large")),
 	}
 	if os.Getenv("LUDEX_AI_ENABLED") == "true" {
 		cfg.AzureAPIKey = platform.Env("LUDEX_AZURE_OPENAI_API_KEY", os.Getenv("AZURE_OPENAI_API_KEY"))
-		cfg.AzureEnabled = cfg.AzureAPIKey != ""
+		cfg.AzureEnabled = cfg.AzureAPIKey != "" && cfg.AzureEndpoint != ""
 	}
 	return cfg
 }
