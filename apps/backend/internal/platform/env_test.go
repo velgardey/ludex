@@ -40,3 +40,14 @@ func TestPoolConfigurationForSupavisor(t *testing.T) {
 		t.Fatal("transaction pool must avoid prepared statement cache")
 	}
 }
+
+func TestRejectMistypedDatabaseURL(t *testing.T) {
+	for _, raw := range []string{
+		"postgrexsql://user:fake-password@example.com/db?sslmode=verify-full",
+		"psql 'postgresql://user:fake-password@example.com/db?sslmode=verify-full'",
+	} {
+		if _, err := PoolConfig(raw, 4); err == nil || err.Error() != "use a database URL starting with postgresql:// or postgres:// without quotes or a psql command" {
+			t.Fatal("expected a credential-free URL scheme hint")
+		}
+	}
+}
