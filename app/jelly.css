@@ -446,3 +446,39 @@ button:focus-visible > [data-browse-cover], .discover-title:focus-visible > .art
   22%, 55% { opacity: .85; }
   100% { background-position: 0 0; opacity: 0; }
 }
+
+@media (min-width: 761px) {
+  .breadcrumbs { display: flex; align-items: center; gap: 12px; }
+  .sidebar-toggle {
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    background: linear-gradient(145deg, #f6caff1c, #f6caff05);
+    box-shadow: inset 0 1px #ffffff14;
+    color: var(--orchid);
+  }
+  .sidebar-toggle:hover { background: var(--raised); }
+  .sidebar { overflow-x: hidden; }
+  .sidebar > * { flex-shrink: 0; }
+  .sidebar .brand b { font-weight: inherit; }
+  .sidebar .account-button > span:not(.avatar) { min-width: 0; overflow-wrap: anywhere; }
+  .sidebar .log-button { margin-bottom: 20px; }
+  .sidebar.compact { width: 84px; padding-inline: 12px; align-items: center; }
+  .sidebar.compact + .main-shell { margin-left: 84px; }
+  .compact .brand { justify-content: center; height: 42px; }
+  .compact .sidebar-rule { width: 100%; }
+  .compact :is(.brand b, .nav-item span, .log-button span, .assistant-entry > :not(:first-child), .account-button > :not(.avatar)) {
+    display: none;
+  }
+  .compact :is(.nav-item, .log-button, .assistant-entry, .account-button) {
+    width: 48px;
+    height: 48px;
+    justify-content: center;
+    padding: 0;
+  }
+}
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .sidebar { transition: width .24s ease; }
+  html:not(.reduce-motion) .main-shell { transition: margin-left .24s ease; }
+}

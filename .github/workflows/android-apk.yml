@@ -41,8 +41,18 @@ jobs:
       - name: Bundle app and build release APK
         working-directory: apps/mobile/android
         run: |
-          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+          set -eo pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
+              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'could not resolve plugin artifact|Could not (GET|HEAD|download)|Read timed out' "$RUNNER_TEMP/gradle.log"; then
+              exit 1
+            fi
+            echo "::warning::Gradle dependency download failed. Retrying."
+            sleep "$((attempt * 20))"
+          done
       - name: Sign and verify test APK
         env:
           KEYSTORE_BASE64: ${{ github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}

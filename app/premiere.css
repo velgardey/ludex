@@ -183,7 +183,6 @@ button svg { flex-shrink: 0; }
   .showcase-covers button:hover .artwork { transform: translateY(-6px) rotate(-1.5deg); box-shadow: 0 20px 25px #08030ca0; }
   .activity-actions button:hover svg { transform: scale(1.1); }
 }
-@media (min-width:1800px) { .sidebar { left: calc((100vw - 1800px)/2); } }
 @media (max-width:1190px) { .content-layout { grid-template-columns: minmax(0,1fr); max-width: 940px; } .right-rail { display: none; } }
 @media (max-width:760px) {
   .main-shell { margin-left: 0; }
