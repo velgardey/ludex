@@ -84,3 +84,48 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: apk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: android-preview-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ludex-Android-${{ github.run_number }}-${{ github.run_attempt }}
+      - name: Publish rolling Android prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=android-preview
+          apk="Ludex-${GITHUB_SHA:0:8}.apk"
+          sha256sum --check "$apk.sha256"
+          mv "$apk" Ludex.apk
+          sha256sum Ludex.apk > Ludex.apk.sha256
+          title="Ludex Android preview · build $GITHUB_RUN_NUMBER"
+          notes="Test APK from commit $GITHUB_SHA. [Build details]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID).
+
+          Download Ludex.apk on Android. If the signing key changed, sync your journal before uninstalling the older test app. Uninstalling clears local data.
+
+          SHA-256: $(cut -d ' ' -f1 Ludex.apk.sha256)"
+          if gh release view "$tag" --json name,isPrerelease > release.json; then
+            jq -e '.isPrerelease == true' release.json >/dev/null
+            previous=$(jq -r '.name | capture("build (?<number>[0-9]+)$").number' release.json)
+            if (( previous > GITHUB_RUN_NUMBER )); then
+              echo "A newer build is already published."
+              exit 0
+            fi
+            gh release upload "$tag" Ludex.apk Ludex.apk.sha256 --clobber
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit "$tag" --prerelease --title "$title" --notes "$notes"
+          else
+            gh release create "$tag" Ludex.apk Ludex.apk.sha256 --target "$GITHUB_SHA" \
+              --prerelease --title "$title" --notes "$notes"
+          fi
