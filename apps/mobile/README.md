@@ -36,4 +36,4 @@ The reverse connection is required each time it is lost. This is a local clearte
 
 `dist/` is an Android Hermes bundle export. `android/` is generated and ignored. EAS profiles are defined; production release credentials, HTTPS deployment, domain association and physical-device gates remain open. See `docs/validation/android-report.md` for evidence.
 
-Fraunces and Source Sans 3 are licensed under the bundled OFL text files in `assets/fonts/`; Material Symbols and Material Community Icons are supplied through their packages. The Android icon uses the project's original Ludex L/dot geometric mark, rasterized from the included SVG for Expo's PNG icon requirement.
+Fraunces and Source Sans 3 are licensed under the bundled OFL text files in `assets/fonts/`; Material Symbols and Material Community Icons are supplied through their packages. The Android launcher, splash screen and web favicon share a glass Ludex L and coral dot. Keep the adaptive foreground and themed monochrome silhouette inside the central 66 dp circle on the 108 dp canvas.
