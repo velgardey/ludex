@@ -4,6 +4,8 @@ This deploys the website and Go API under one HTTPS origin, with persistent Neon
 
 ## Quick setup with the Blueprint
 
+If an existing service reports `Filename too long`, sync the Blueprint after updating the image. Check **Settings → Docker Command**. The value must be `/start-render`. Replace any old inline shell command and deploy the latest commit.
+
 1. Create a Neon project and get the two connection strings in [step 2](#2-create-the-neon-database). Use the same branch and database for both strings.
 2. In Render, select **New → Blueprint**. Select the repository and the `main` branch. Leave the Blueprint path as `render.yaml`.
 3. Enter the values below when Render asks for them. Run `openssl rand -hex 32` twice to generate the two keys. Save them for later releases.

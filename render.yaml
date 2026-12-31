@@ -8,16 +8,7 @@ services:
     dockerContext: .
     healthCheckPath: /api/health
     # Free web services run migrations at startup. Use a direct Neon connection.
-    dockerCommand: >-
-      /bin/sh -ec '
-      : "${DIRECT_URL:?Set the direct Neon connection string}";
-      : "${RENDER_EXTERNAL_URL:?Render must supply the external URL}";
-      export LUDEX_WEB_ORIGIN="${LUDEX_WEB_ORIGIN:-$RENDER_EXTERNAL_URL}";
-      export LUDEX_CORS_ORIGINS="${LUDEX_CORS_ORIGINS:-$LUDEX_WEB_ORIGIN}";
-      export GOOGLE_REDIRECT_URI="${GOOGLE_REDIRECT_URI:-$LUDEX_WEB_ORIGIN/api/auth/google/callback}";
-      LUDEX_ALLOW_MIGRATIONS=true /ludex migrate;
-      unset DIRECT_URL;
-      exec /ludex serve'
+    dockerCommand: /start-render
     envVars:
       - key: DATABASE_URL
         sync: false
