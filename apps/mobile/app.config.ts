@@ -16,6 +16,7 @@ const config: ExpoConfig = {
   backgroundColor: "#160D20",
   android: {
     package: "com.ludex.app",
+    ...(process.env.LUDEX_APK_BUILD ? { versionCode: Number(process.env.LUDEX_APK_BUILD) } : {}),
     predictiveBackGestureEnabled: true,
     adaptiveIcon: {
       foregroundImage: "./assets/images/android-icon-foreground.png",
