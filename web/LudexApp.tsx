@@ -18,6 +18,7 @@ import {
   LockSimple,
   MagnifyingGlass,
   Plus,
+  Sidebar,
   SignOut,
   Sparkle,
   Stack,
@@ -68,6 +69,22 @@ const navigation = [
 export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
   const data = useLudex();
   const { session, catalog, feed, library, people, showcase, client } = data;
+  const [collapsed, setCollapsed] = useState(false);
+  useLayoutEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem("ludex-sidebar") === "collapsed");
+    } catch {
+      // Storage can be blocked in private windows.
+    }
+  }, []);
+  function toggleSidebar() {
+    setCollapsed(!collapsed);
+    try {
+      localStorage.setItem("ludex-sidebar", collapsed ? "expanded" : "collapsed");
+    } catch {
+      // The toggle still works for this visit.
+    }
+  }
   const [page, setPage] = useState<Page>(initialPage),
     [auth, setAuth] = useState<boolean | "login">(false),
     [choosingLog, setChoosingLog] = useState(false),
@@ -457,9 +474,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     <ArtworkEnabled value={artEnabled}>
     <div className={`app-shell ${page === "profile" ? "profile-page" : ""}`}>
       <a href="#journal" className="skip-link">Skip to content</a>
-      <aside className="sidebar" aria-label="Journal controls">
+      <aside id="journal-sidebar" className={collapsed ? "sidebar compact" : "sidebar"} aria-label="Journal controls">
         <Link href="/" className="brand" aria-label="Ludex home">
-          ludex
+          <b>ludex</b>
           <FilmSlate size={24} weight="fill" />
         </Link>
         <div className="sidebar-rule" />
@@ -467,6 +484,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           {navigation.map((n) => (
             <button
               key={n.id}
+              aria-label={n.label}
+              title={collapsed ? n.label : undefined}
               aria-current={page === n.id ? "page" : undefined}
               className={`nav-item ${page === n.id ? "active" : ""}`}
               onClick={() => go(n.id)}
@@ -479,11 +498,13 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         </nav>
         <button
           className="log-button"
+          aria-label="Log an entry"
+          title={collapsed ? "Log an entry" : undefined}
           onClick={chooseLog}
         >
-          <Plus size={20} /> Log an entry
+          <Plus size={20} /> <span>Log an entry</span>
         </button>
-        <button className="assistant-entry" onClick={() => askCompanion("")}>
+        <button className="assistant-entry" aria-label="Your companion" title={collapsed ? "Your companion" : undefined} onClick={() => askCompanion("")}>
           {artEnabled ? <span className="luna-mark" aria-hidden /> : <Sparkle size={18} />}
           <span>Your companion</span>
           <ArrowUpRight size={15} />
@@ -491,7 +512,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         <div className="sidebar-bottom">
           <button
             className="account-button"
-            aria-label={session ? "Account settings" : undefined}
+            aria-label={session ? "Account settings" : "Guest · Join the private beta"}
+            title={collapsed ? (session ? "Account settings" : "Sign in") : undefined}
             onClick={() => (session ? go("settings") : setAuth(true))}
           >
             <Avatar
@@ -517,6 +539,16 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             <FilmSlate size={19} weight="fill" />
           </div>
           <div className="breadcrumbs">
+            <button
+              className="icon-button sidebar-toggle"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!collapsed}
+              aria-controls="journal-sidebar"
+              onClick={toggleSidebar}
+            >
+              <Sidebar size={22} weight={collapsed ? "regular" : "duotone"} />
+            </button>
             {page === "feed"
               ? "Journal"
               : page === "profile"
