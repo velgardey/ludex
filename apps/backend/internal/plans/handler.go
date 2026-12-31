@@ -168,19 +168,53 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 404, "plan-not-found")
 			return
 		}
-		rows, e := h.db.Query(ctx, "SELECT title_id,added_by FROM plan_candidates WHERE plan_id=$1", id)
+		rows, e := h.db.Query(ctx, `SELECT c.title_id,c.added_by,coalesce(t.title,''),count(v.user_id),coalesce(bool_or(v.user_id=$2),false)
+FROM plan_candidates c LEFT JOIN titles t ON t.id=c.title_id
+LEFT JOIN plan_votes v ON v.plan_id=c.plan_id AND v.title_id=c.title_id
+WHERE c.plan_id=$1 GROUP BY c.title_id,c.added_by,t.title
+ORDER BY count(v.user_id) DESC,c.title_id`, id, user)
 		if e != nil {
 			fail(w, 500, "read-failed")
 			return
 		}
-		candidates := []map[string]string{}
+		candidates := []map[string]any{}
 		for rows.Next() {
-			var t, a string
-			rows.Scan(&t, &a)
-			candidates = append(candidates, map[string]string{"titleId": t, "addedBy": a})
+			var t, a, name string
+			var votes int
+			var voted bool
+			if err := rows.Scan(&t, &a, &name, &votes, &voted); err != nil {
+				rows.Close()
+				fail(w, 500, "read-failed")
+				return
+			}
+			candidates = append(candidates, map[string]any{"titleId": t, "addedBy": a, "title": name, "votes": votes, "voted": voted})
 		}
 		rows.Close()
+		if rows.Err() != nil {
+			fail(w, 500, "read-failed")
+			return
+		}
 		send(w, 200, map[string]any{"id": id, "ownerId": owner, "title": title, "startsAt": starts, "version": version, "candidates": candidates})
+		return
+	}
+	if len(parts) == 3 && parts[2] == "vote" && r.Method == "POST" {
+		if in.TitleID == "" {
+			_, err = h.db.Exec(ctx, "DELETE FROM plan_votes WHERE plan_id=$1 AND user_id=$2", id, user)
+		} else {
+			result, e := h.db.Exec(ctx, `INSERT INTO plan_votes(plan_id,user_id,title_id)
+ SELECT plan_id,$2,title_id FROM plan_candidates WHERE plan_id=$1 AND title_id=$3
+ ON CONFLICT(plan_id,user_id) DO UPDATE SET title_id=EXCLUDED.title_id`, id, user, in.TitleID)
+			if e == nil && result.RowsAffected() == 0 {
+				fail(w, 400, "unknown-candidate")
+				return
+			}
+			err = e
+		}
+		if err != nil {
+			fail(w, 500, "vote-failed")
+			return
+		}
+		send(w, 200, map[string]string{"titleId": in.TitleID})
 		return
 	}
 	if len(parts) == 3 && parts[2] == "rsvp" && r.Method == "POST" {

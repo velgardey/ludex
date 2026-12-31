@@ -74,6 +74,7 @@ function fit(examples: Example[]): Weights {
 export function recommendBacklog(
   library: readonly LibraryItem[],
   catalog: readonly CatalogHit[],
+  discovery?: readonly CatalogHit[],
 ) {
   const byId = new Map(catalog.map((title) => [title.id, title]));
   const examples: Example[] = [];
@@ -83,14 +84,23 @@ export function recommendBacklog(
     if (!title || item.archived) continue;
     const target = preference(item);
     if (target !== undefined) examples.push({ features: describe(title), target });
-    else if (item.state === "planned") candidates.push(title);
+    if (!discovery && item.state === "planned") candidates.push(title);
   }
 
+  if (discovery) {
+    const seen = new Set(library.map(item => item.titleId));
+    for (const title of discovery) {
+      if (seen.has(title.id)) continue;
+      candidates.push(title);
+      seen.add(title.id);
+    }
+  }
+  const fallback = discovery ? "Explore something new" : "In your backlog";
   const weights = fit(examples);
   const picks = candidates.map((title) => {
     let score = 0;
     let strongest = 0;
-    let reason = "In your backlog";
+    let reason = fallback;
     for (const feature of describe(title)) {
       const effect = contribution(weights, feature);
       score += effect;
@@ -99,7 +109,7 @@ export function recommendBacklog(
         reason = `${feature.label} · Based on your history`;
       }
     }
-    return { title, score, reason: score > 0 ? reason : "In your backlog" };
+    return { title, score, reason: score > 0 ? reason : fallback };
   });
   picks.sort((a, b) => b.score - a.score);
   return { trainingCount: examples.length, picks };

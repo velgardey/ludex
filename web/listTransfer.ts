@@ -6,6 +6,7 @@ export type ListRow = {
   media?: string;
   imdb?: string;
   tmdb?: string;
+  igdb?: string;
   rank?: number;
 };
 
@@ -88,6 +89,7 @@ function readCsv(source: string) {
       ),
       imdb: get("const", "imdbid", "imdb"),
       tmdb: get("tmdbid", "tmdb"),
+      igdb: get("igdbid", "igdb"),
       rank: Number(get("position", "rank")),
     };
   });
@@ -112,6 +114,7 @@ function readJson(source: string) {
       ),
       imdb: work?.ids?.imdb,
       tmdb: work?.ids?.tmdb?.toString(),
+      igdb: work?.ids?.igdb?.toString(),
       rank: Number(entry?.rank ?? entry?.position),
     };
   });
@@ -141,27 +144,34 @@ export function parseList(source: string, fileName = "") {
   };
 }
 
+/** Provider responses and older exports use different keys for the same ID. */
+export function listProviderIds(hit: CatalogHit) {
+  const ids = hit.providerIds ?? {};
+  return {
+    imdb: ids.imdb ?? ids["imdb:title"],
+    tmdb: hit.media === "game" ? undefined :
+      ids.tmdb ?? ids[hit.media === "show" ? "tmdb:tv" : "tmdb:movie"],
+    igdb: hit.media === "game" ? ids.igdb ?? ids["igdb:game"] : undefined,
+  };
+}
+
 export function matchListRow(row: ListRow, catalog: CatalogHit[]) {
   const candidates = catalog.filter(
     (hit) => !row.media || hit.media === row.media,
   );
   const compatible = candidates.filter((hit) => {
-    const ids = hit.providerIds ?? {};
-    const imdb = ids.imdb ?? ids["imdb:title"];
-    const tmdb = ids[hit.media === "show" ? "tmdb:tv" : "tmdb:movie"];
+    const ids = listProviderIds(hit);
     return (
-      (!row.imdb || !imdb || imdb === row.imdb) &&
-      (!row.tmdb || !tmdb || tmdb === row.tmdb)
+      (!row.imdb || !ids.imdb || ids.imdb === row.imdb) &&
+      (!row.tmdb || (hit.media !== "game" && (!ids.tmdb || ids.tmdb === row.tmdb))) &&
+      (!row.igdb || (hit.media === "game" && (!ids.igdb || ids.igdb === row.igdb)))
     );
   });
   const exact = compatible.filter((hit) => {
-    const ids = hit.providerIds ?? {};
-    return (
-      (row.imdb && row.imdb === (ids.imdb ?? ids["imdb:title"])) ||
-      (row.tmdb &&
-        row.media &&
-        row.tmdb === ids[hit.media === "show" ? "tmdb:tv" : "tmdb:movie"])
-    );
+    const ids = listProviderIds(hit);
+    return (row.imdb && row.imdb === ids.imdb) ||
+      (row.tmdb && row.media && row.tmdb === ids.tmdb) ||
+      (row.igdb && row.igdb === ids.igdb);
   });
   const matches = exact.length
     ? exact

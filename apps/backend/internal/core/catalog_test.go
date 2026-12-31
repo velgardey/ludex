@@ -22,7 +22,10 @@ func TestUnconfiguredCatalogSearchUsesCache(t *testing.T) {
 	}
 	seedTitle(t, pool, "movie-1", "movie")
 	seedTitle(t, pool, "game-1", "game")
-	for query, count := range map[string]int{"exa": 1, "unrelated": 0, "%25": 0, "_": 0} {
+	if _, err := pool.Exec(t.Context(), "UPDATE titles SET title = 'Example: Part Two' WHERE id = 'movie-1'"); err != nil {
+		t.Fatal(err)
+	}
+	for query, count := range map[string]int{"exa": 1, "Example+Part+Two": 1, "example-part+two": 1, "unrelated": 0, "%25": 0, "_": 0} {
 		res := callJSON(t, app, http.MethodGet, "/api/catalog/search?media=movie&text="+query, nil, "")
 		if res.Code != 200 || len(libraryValue(t, res)) != count {
 			t.Errorf("search %q = %d %s", query, res.Code, res.Body)

@@ -249,7 +249,8 @@ func (a *App) addReply(ctx context.Context, p Principal, input addReplyInput) (m
 }
 
 func (a *App) readReplies(ctx context.Context, viewer *string, activityID string) ([]Reply, error) {
-	if _, err := a.readActivity(ctx, viewer, activityID); err != nil {
+	parent, err := a.readActivity(ctx, viewer, activityID)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := a.db.Query(ctx, `SELECT id,user_id::text,text,spoiler_kind,spoiler_title_id,required_spoiler_ids,created_at FROM activity_replies WHERE activity_id=$1 ORDER BY created_at DESC,id DESC LIMIT 50`, activityID)
@@ -290,7 +291,7 @@ func (a *App) readReplies(ctx context.Context, viewer *string, activityID string
 		if spoiler.Kind == "milestone" {
 			_ = json.Unmarshal(value.required, &spoiler.RequiredMilestoneIDs)
 		}
-		hidden := !a.mayReveal(ctx, viewer, value.userID, spoiler)
+		hidden := parent.DetailHidden || !a.mayReveal(ctx, viewer, value.userID, spoiler)
 		author, err := a.publicUser(ctx, value.userID)
 		if err != nil {
 			continue

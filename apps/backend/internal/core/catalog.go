@@ -55,7 +55,9 @@ func (a *App) searchCachedCatalog(ctx context.Context, text, media string) ([]Ca
 	}
 	rows, err := a.db.Query(ctx, `
 		SELECT id,media,title,provider_ids,episodes,body FROM titles
-		WHERE strpos(lower(title), lower($1)) > 0
+		WHERE (strpos(lower(title), lower($1)) > 0 OR
+          strpos(regexp_replace(lower(title), '[[:punct:][:space:]]+', ' ', 'g'),
+            nullif(trim(regexp_replace(lower($1), '[[:punct:][:space:]]+', ' ', 'g')), '')) > 0)
 		  AND ($2 = '' OR media = $2)
 		ORDER BY title LIMIT 50`, strings.TrimSpace(text), media)
 	if err != nil {
@@ -192,6 +194,12 @@ func (a *App) writeCatalogTitle(ctx context.Context, item CatalogHit, preserveEx
 	if item.ID == "" || item.Title == "" || (item.Media != "movie" && item.Media != "show" && item.Media != "game") {
 		return badRequest("invalid-catalog-item")
 	}
+	// Partial episode lists are useful for the current response, but must never
+	// become the canonical title cache: they could make a later completion check
+	// believe that missing seasons do not exist.
+	if item.EpisodesPartial {
+		return nil
+	}
 	if item.ProviderIDs == nil {
 		item.ProviderIDs = map[string]string{}
 	}
@@ -214,14 +222,18 @@ func (a *App) writeCatalogTitle(ctx context.Context, item CatalogHit, preserveEx
 		INSERT INTO titles(id,media,title,provider_ids,episodes,body,updated_at)
 		VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,now())
 		ON CONFLICT(id) DO UPDATE SET media=EXCLUDED.media,title=EXCLUDED.title,
-		provider_ids=EXCLUDED.provider_ids,episodes=EXCLUDED.episodes,body=EXCLUDED.body,updated_at=now()`
+		provider_ids=EXCLUDED.provider_ids,
+		episodes=EXCLUDED.episodes,
+		body=EXCLUDED.body,
+		updated_at=now()`
 	if preserveExisting {
 		query = `
 			INSERT INTO titles(id,media,title,provider_ids,episodes,body,updated_at)
 			VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,now())
 			ON CONFLICT(id) DO NOTHING`
 	}
-	_, err = a.db.Exec(ctx, query, item.ID, item.Media, item.Title, jsonText(providerIDs), jsonText(episodes), jsonText(body))
+	args := []any{item.ID, item.Media, item.Title, jsonText(providerIDs), jsonText(episodes), jsonText(body)}
+	_, err = a.db.Exec(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("cache catalog title: %w", err)
 	}

@@ -87,7 +87,7 @@ func (a *App) editLibrary(ctx context.Context, p Principal, command LibraryEditC
 		return CommandResult{Status: "conflict", CommandID: command.CommandID, CurrentVersion: version}, nil
 	}
 	if patch.State != nil && *patch.State == "completed" && title.Media == "show" {
-		if !title.Ended || !hasCompleteShowEvidence(ctx, tx, p.UserID, command.TitleID, title.Episodes) {
+		if !title.Ended || title.EpisodesPartial || !hasCompleteShowEvidence(ctx, tx, p.UserID, command.TitleID, title.Episodes) {
 			return CommandResult{Status: "rejected", CommandID: command.CommandID, Code: "episode-evidence-required"}, nil
 		}
 	}

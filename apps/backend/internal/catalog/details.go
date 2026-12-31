@@ -36,6 +36,26 @@ type Details struct {
 	Reviews          []Review                `json:"reviews,omitempty"`
 	WatchProviders   map[string]WatchOptions `json:"watchProviders,omitempty"`
 	WatchAttribution string                  `json:"watchAttribution,omitempty"`
+	TimeToBeat       *GameTimeToBeat         `json:"timeToBeat,omitempty"`
+	MultiplayerModes []MultiplayerMode       `json:"multiplayerModes,omitempty"`
+}
+
+// GameTimeToBeat uses hours converted from IGDB's seconds. Count is the total
+// provider submission count; IGDB does not provide a separate count per goal.
+type GameTimeToBeat struct {
+	Hastily    float64 `json:"hastily,omitempty"`
+	Normally   float64 `json:"normally,omitempty"`
+	Completely float64 `json:"completely,omitempty"`
+	Count      int     `json:"count,omitempty"`
+}
+
+type MultiplayerMode struct {
+	Platform    string `json:"platform,omitempty"`
+	OfflineCoop bool   `json:"offlineCoop,omitempty"`
+	OnlineCoop  bool   `json:"onlineCoop,omitempty"`
+	OfflineMax  int    `json:"offlineMax,omitempty"`
+	OnlineMax   int    `json:"onlineMax,omitempty"`
+	SplitScreen bool   `json:"splitScreen,omitempty"`
 }
 
 type CastMember struct {
@@ -75,6 +95,11 @@ func (d Details) clone() Details {
 	d.Cast = slices.Clone(d.Cast)
 	d.Developers = slices.Clone(d.Developers)
 	d.Publishers = slices.Clone(d.Publishers)
+	if d.TimeToBeat != nil {
+		copied := *d.TimeToBeat
+		d.TimeToBeat = &copied
+	}
+	d.MultiplayerModes = slices.Clone(d.MultiplayerModes)
 	d.Trailers = slices.Clone(d.Trailers)
 	d.Ratings = slices.Clone(d.Ratings)
 	d.Reviews = slices.Clone(d.Reviews)

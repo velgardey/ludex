@@ -1,12 +1,15 @@
 "use client";
-import { useEffect, useState } from "react";
+import { posterMotion } from "../posterMotion";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, BookmarkSimple, CaretDown, Check, FilmSlate, GameController, SlidersHorizontal, Star, Television, X } from "@phosphor-icons/react";
 import type { BrowseQuery, CatalogHit, LibraryItem, LudexClient } from "@ludex/client";
+import { genreId, recommendBacklog } from "@ludex/domain";
 import { genres, languages, mergeTitles, networks, platforms, quickGenres, regions, sortChoices, statuses, toggleId } from "../browse";
 import { Artwork } from "./Primitives";
 import styles from "./Browse.module.css";
 
 type Props = {
+  owner?: string;
   initialQuery?: BrowseQuery;
   client: LudexClient;
   catalog: CatalogHit[];
@@ -87,6 +90,24 @@ export function Browse({ initialQuery, ...props }: Props) {
   const [query, setQuery] = useState<BrowseQuery>(initialQuery ?? { media: "movie" });
   const [allGenres, setAllGenres] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [exclude, setExclude] = useState<number[]>([]);
+  const [personal, setPersonal] = useState(false);
+  const [storageMessage,setStorageMessage] = useState("");
+  const storageKey = "ludex:browse:"+props.owner+":"+query.media;
+  function remember() {
+    try {
+      localStorage.setItem(storageKey,JSON.stringify({query,exclude,personal,hideSaved}));
+      setStorageMessage("Filters saved on this device.");
+    } catch {setStorageMessage("Could not save filters on this device.")}
+  }
+  function restore() {
+    try {
+      const data = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+      if (!data || data.query?.media !== query.media || !Array.isArray(data.exclude)) throw new Error();
+      setQuery(data.query);setExclude(data.exclude);setPersonal(!!data.personal);setHideSaved(!!data.hideSaved);
+      setStorageMessage("Saved filters applied.");
+    } catch {setStorageMessage("No saved filters for this format.")}
+  }
   const [hideSaved, setHideSaved] = useState(false);
   const { media, sort, genre = [], yearFrom, yearTo, minRating, platform, region, language } = query;
   const { status, actor, director, creator, runtimeMin, runtimeMax, network } = query;
@@ -108,12 +129,15 @@ export function Browse({ initialQuery, ...props }: Props) {
   const extraGenres = Object.keys(genres[media]).filter(name => !quickGenres[media].includes(name)).sort();
   const visibleGenres = allGenres ? [...quickGenres[media], ...extraGenres] : quickGenres[media];
   const active = Object.entries(chips).filter(([, value]) => value);
-  const moreCount = active.length + Number(hideSaved);
+  const moreCount = active.length + Number(hideSaved) + exclude.length + Number(personal);
   const update = (changes: Partial<BrowseQuery>) => setQuery({ ...query, ...changes });
-  const toggleGenre = (id: number) => update({ genre: toggleId(genre, id) });
+  const toggleGenre = (id: number) => {
+    setExclude(prev=>prev.filter(g=>g!==id));
+    update({ genre: toggleId(genre, id) });
+  };
   const reset = () => {
     setQuery({ media });
-    setHideSaved(false);
+    setHideSaved(false);setPersonal(false);setExclude([]);setStorageMessage("");
   };
   return (
     <section aria-labelledby="browse-heading" className={styles.browse}>
@@ -123,7 +147,7 @@ export function Browse({ initialQuery, ...props }: Props) {
           {formats.map(([id, label, Icon]) => (
             <button key={id} aria-pressed={media === id}
               onClick={() => {
-                if (media !== id) setQuery({ media: id, yearFrom, yearTo, minRating, sort });
+                if (media !== id) { setQuery({ media: id, yearFrom, yearTo, minRating, sort }); setExclude([]);setStorageMessage(""); }
               }}>
               <Icon size={19} weight={media === id ? "fill" : "regular"} />{label}
             </button>
@@ -191,11 +215,24 @@ export function Browse({ initialQuery, ...props }: Props) {
             <Field label="Network" value={network} onChange={v => update({ network: Number(v) || undefined })}>
               <option value="">All networks</option>{options(networks)}
             </Field>}
+          <Field label="Exclude genre" value="" onChange={v=>{
+            const id=Number(v);setExclude([...exclude,id]);update({genre:genre.filter(g=>g!==id)});
+          }}>
+            <option value="" disabled>Choose a genre</option>
+            {Object.entries(genres[media]).map(([name,id])=><option value={id} key={id} disabled={exclude.includes(id)}>{name}</option>)}
+          </Field>
+          {props.owner && <label className={styles.hide}><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/>For you · new titles</label>}
           <label className={styles.hide}>
             <input type="checkbox" checked={hideSaved} onChange={e => setHideSaved(e.target.checked)} />
             Hide my library
           </label>
           </div>
+          {props.owner && <div className={styles.tags}>
+            <button onClick={remember}>Save these filters</button>
+            <button onClick={restore}>Use saved filters</button>
+            <button onClick={()=>{try{localStorage.removeItem(storageKey);setStorageMessage("Saved filters deleted.")}catch{setStorageMessage("Storage unavailable.")}}}>Forget saved filters</button>
+            <span role="status">{storageMessage}</span>
+          </div>}
           {media !== "game" && (
             <CreditsAndRuntime
               key={JSON.stringify([media, actor, director, creator, runtimeMin, runtimeMax])}
@@ -206,6 +243,8 @@ export function Browse({ initialQuery, ...props }: Props) {
         </div>
         {(genre.length > 0 || moreCount > 0 || (sort && sort !== "popular")) &&
           <div className={styles.tags}>
+            {exclude.map(id=><button key={"excluded-"+id} onClick={()=>setExclude(exclude.filter(g=>g!==id))}>Exclude {choiceName(genres[media],id)} <X size={14}/></button>)}
+            {personal && <button onClick={()=>setPersonal(false)}>For you · new titles <X size={14}/></button>}
             {active.map(([key, label]) => (
               <button key={key} aria-label={`Remove ${label}`} onClick={() => update({ [key]: undefined })}>
                 <span>{label}</span><X size={14} />
@@ -223,12 +262,12 @@ export function Browse({ initialQuery, ...props }: Props) {
             <button onClick={reset}>Reset filters</button>
           </div>}
       </div>
-      <Results key={JSON.stringify(query)} {...props} query={query} hideSaved={hideSaved} />
+      <Results key={JSON.stringify(query)} {...props} query={query} hideSaved={hideSaved} exclude={exclude} personal={personal} />
     </section>
   );
 }
 
-function Results({ client, query, library, catalog, onTitle, hideSaved }: Props & { query: BrowseQuery; hideSaved: boolean }) {
+function Results({ client, query, library, catalog, onTitle, hideSaved, exclude, personal }: Props & { exclude: number[]; personal:boolean; query: BrowseQuery; hideSaved: boolean }) {
   const [hits, setHits] = useState<CatalogHit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -249,7 +288,12 @@ function Results({ client, query, library, catalog, onTitle, hideSaved }: Props 
   const saved = new Set(library.filter(t => !t.archived).map(t => t.titleId));
   const preview = state === "error" && request.page === 1 && !Object.keys(query).some(key => key !== "media" && query[key as keyof BrowseQuery] !== undefined);
   const source = preview ? catalog.filter(t => t.media === query.media) : hits;
-  const visible = hideSaved ? source.filter(t => !saved.has(t.id)) : source;
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const ranked = useMemo(()=>personal ? recommendBacklog(library,catalog,source) : null,[personal,library,catalog,source]);
+  const reasons = new Map(ranked?.picks.map(p=>[p.title.id,p.reason]));
+  const visible = (ranked ? ranked.picks.map(p=>p.title) : source).filter(t =>
+    !(personal && skipped.includes(t.id)) && !(hideSaved && saved.has(t.id)) && !t.genres?.some(name=>exclude.includes(genreId(t.media,name)??-1)));
+
   function load(page: number) {
     setState("loading");
     setRequest({ page });
@@ -261,24 +305,31 @@ function Results({ client, query, library, catalog, onTitle, hideSaved }: Props 
           <><span>Couldn’t load {request.page > 1 ? "more titles" : "the catalog"}.{preview && visible.length > 0 ? " Showing cached titles." : ""}</span>
           <button onClick={() => load(request.page)}>Try again</button></> :
           visible.length ? `${visible.length} ${visible.length === 1 ? "title" : "titles"} shown` :
-          hits.length ? "All titles loaded so far are in your library." :
+          hits.length ? "No matches in the loaded titles. Change a filter or load more." :
           hasMore ? "No matches on these pages. Load more to keep looking." :
           "No matches. Try removing a filter or widening the year range."}
       </div>
+      {ranked && <div className={styles.summary}>
+        <span>{ranked.trainingCount ? "Ranked from your history" : "Rate or finish a title to personalize these picks"}</span>
+        {skipped.length > 0 && <button onClick={() => setSkipped([])}>Restore skipped titles ({skipped.length})</button>}
+      </div>}
       <ul className={styles.grid}>
         {visible.map(t => (
           <li key={t.id}>
-            <button className={styles.title} onClick={() => onTitle(t)}>
-              <div className={styles.poster}>
+            <button className={styles.title} {...posterMotion} onClick={() => onTitle(t)}>
+              <div className={styles.poster} data-browse-cover>
                 <div aria-hidden="true"><Artwork title={t} /></div>
                 {saved.has(t.id) && <span className={styles.saved}><BookmarkSimple size={16} weight="fill" aria-label="In library" /></span>}
               </div>
               <strong>{t.title}</strong>
+              {ranked && <span className={styles.meta}>{reasons.get(t.id)}</span>}
               <span className={styles.meta}>
                 {[t.year, t.genres?.[0] ?? t.platform].filter(Boolean).join(" · ")}
                 {t.rating != null && <span><Star size={13} weight="fill" aria-label="Rating" />{t.rating.toFixed(1)}</span>}
               </span>
             </button>
+            {ranked && <button className={styles.skip} aria-label={"Skip " + t.title + " for now"}
+              onClick={() => setSkipped(ids => [...ids, t.id])}>Skip for now</button>}
           </li>
         ))}
       </ul>

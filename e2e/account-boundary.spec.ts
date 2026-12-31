@@ -79,7 +79,7 @@ test("pending feed cannot cross filters or sign-out", async ({
       }),
     ).toBeVisible();
     await f.page
-      .getByRole("button", { name: "Privacy & settings", exact: true })
+      .getByRole("button", { name: "Account settings", exact: true })
       .click();
     await f.page.getByRole("button", { name: "Sign out", exact: true }).click();
     await f.page
@@ -125,11 +125,11 @@ test("late authenticated refresh is discarded after sign-out", async ({
       await route.fulfill({ response });
     });
     await f.page
-      .getByRole("button", { name: "Latest first", exact: true })
+      .getByRole("button", { name: "Refresh", exact: true })
       .click();
     await capture;
     await f.page
-      .getByRole("button", { name: "Privacy & settings", exact: true })
+      .getByRole("button", { name: "Account settings", exact: true })
       .click();
     await f.page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(f.page.locator(".preview-label")).toBeVisible();
@@ -171,7 +171,7 @@ test("sign-out discards an unaccepted feed banner", async ({
       f.page.getByRole("button", { name: "New moments are waiting" }),
     ).toBeVisible();
     await f.page
-      .getByRole("button", { name: "Privacy & settings", exact: true })
+      .getByRole("button", { name: "Account settings", exact: true })
       .click();
     await f.page.getByRole("button", { name: "Sign out", exact: true }).click();
     await f.page
@@ -186,6 +186,45 @@ test("sign-out discards an unaccepted feed banner", async ({
       f.page.getByText("Unaccepted previous-account moment", { exact: true }),
     ).toHaveCount(0);
   } finally {
+    await f.close();
+  }
+});
+
+test("opening the inbox hides stale invitations until the new request finishes", async ({
+  browser,
+  request,
+}) => {
+  const f = await fixture(browser, request);
+  const { page } = f;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    let opened = false;
+    await page.route("**/api/notifications", async (route) => {
+      if (opened) {
+        await held;
+        await route.fulfill({ json: [] });
+        return;
+      }
+      opened = true;
+      await route.fulfill({ json: [{
+        id: "test", kind: "plan-invitation", createdAt: "2026-02-01T12:00:00Z",
+        body: { title: "Private film night", planId: "invitation" },
+      }] });
+    });
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Your profile" })).toBeVisible();
+    const bell = page.getByRole("button", { name: "Notifications", exact: true });
+    await bell.click();
+    await expect(page.getByText("Private film night")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await bell.click();
+    await expect(page.getByText("Checking invitations…")).toBeVisible();
+    await expect(page.getByText("Private film night")).toHaveCount(0);
+    release();
+    await expect(page.getByText("You’re all caught up.")).toBeVisible();
+  } finally {
+    release();
     await f.close();
   }
 });

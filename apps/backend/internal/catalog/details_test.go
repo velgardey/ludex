@@ -63,6 +63,14 @@ func TestIGDBDetails(t *testing.T) {
 			io.WriteString(w, `{"access_token":"fixture","expires_in":3600}`)
 			return
 		}
+		if r.URL.Path == "/game_time_to_beats" {
+			io.WriteString(w, `[{"hastily":3600,"normally":7200,"completely":18000,"count":25}]`)
+			return
+		}
+		if r.URL.Path == "/multiplayer_modes" {
+			io.WriteString(w, `[{"platform":{"name":"Console"},"offlinecoop":true,"onlinecoop":true,"offlinecoopmax":4,"onlinecoopmax":8,"splitscreen":true}]`)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		if !strings.Contains(string(body), "involved_companies.company.name") {
 			t.Error("missing company expansion")
@@ -83,5 +91,33 @@ func TestIGDBDetails(t *testing.T) {
 	}
 	if len(h.Ratings) != 2 || h.Ratings[0] != (Rating{"IGDB critics", 8, 12}) || h.Ratings[1] != (Rating{"IGDB users", 8.2, 210}) {
 		t.Fatalf("ratings: %+v", h.Ratings)
+	}
+	if h.TimeToBeat == nil || h.TimeToBeat.Hastily != 1 || h.TimeToBeat.Normally != 2 || h.TimeToBeat.Completely != 5 || h.TimeToBeat.Count != 25 {
+		t.Fatalf("time to beat: %+v", h.TimeToBeat)
+	}
+	if len(h.MultiplayerModes) != 1 || h.MultiplayerModes[0] != (MultiplayerMode{Platform: "Console", OfflineCoop: true, OnlineCoop: true, OfflineMax: 4, OnlineMax: 8, SplitScreen: true}) {
+		t.Fatalf("multiplayer modes: %+v", h.MultiplayerModes)
+	}
+}
+
+func TestIGDBOptionalGameDetailsRemainAbsentWhenProviderHasNoData(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			io.WriteString(w, `{"access_token":"fixture","expires_in":3600}`)
+			return
+		}
+		if r.URL.Path == "/game_time_to_beats" || r.URL.Path == "/multiplayer_modes" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		io.WriteString(w, `[{"id":42,"name":"Game"}]`)
+	}))
+	defer server.Close()
+	hit, err := New(Config{TwitchClientID: "test", TwitchSecret: "test", TwitchTokenURL: server.URL + "/token", IGDBBaseURL: server.URL}).Title(t.Context(), "igdb:game:42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit.TimeToBeat != nil || len(hit.MultiplayerModes) != 0 {
+		t.Fatalf("missing provider data was fabricated: %+v", hit.Details)
 	}
 }

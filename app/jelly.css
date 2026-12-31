@@ -41,6 +41,36 @@
 .lounge-invite > svg { display: none; }
 .lounge-invite h3 { margin-top: 12px; }
 .artwork { container-type: inline-size; }
+.artwork > img { opacity: 0; }
+.artwork > img[data-loaded] { opacity: 1; }
+.artwork > img[data-loaded] + .art-fallback { opacity: 0; }
+.art-signature {
+  display: block;
+  max-width: 100%;
+  font: 400 clamp(9px, 18cqi, 44px)/1.12 var(--font-script), cursive;
+  text-transform: none;
+  letter-spacing: normal;
+  text-wrap: balance;
+  transform: rotate(-5deg);
+  color: #fff5e8;
+  text-shadow: 0 2px 8px #170c2199;
+}
+.art-signature[data-length="medium"] { font-size: clamp(8px, 14cqi, 34px); }
+.art-signature[data-length="long"] { font-size: clamp(7px, 11cqi, 27px); }
+.art-signature > svg {
+  display: block;
+  width: 94%;
+  height: .42em;
+  margin: .06em auto 0;
+  fill: #ffc39f;
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .artwork > img,
+  html:not(.reduce-motion) .art-fallback { transition: opacity 280ms ease-out; }
+  html:not(.reduce-motion) .art-signature > svg { animation: poster-ink 420ms ease-out both; }
+}
+@keyframes poster-ink { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .art-fallback {
   color: #fff5ff; font-size: clamp(9px, 10cqi, 25px); font-weight: 700;
   line-height: 1.18; padding: 8%; overflow-wrap: anywhere;
@@ -222,9 +252,8 @@
 }
 .lounge-invite.with-art > svg { display: none; }
 .lounge-invite h3 { font-size: 20px; }
-.lounge-invite button, .rail-links a { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
-.rail-links a { color: inherit; }
-.rail-links a:hover, .preview-label button:hover, .lounge-invite button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.lounge-invite button { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; }
+.preview-label button:hover, .lounge-invite button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .program-row { min-height: 58px; padding-block: 12px; }
 .program-row > strong { line-height: 1.45; }
 .program-row > small { font-size: 12px; }
@@ -369,4 +398,51 @@
   html:not(.reduce-motion) :is(.assistant-entry,.mobile-luna):hover .luna-mark { animation:luna-rock .46s ease-out; }
   html:not(.reduce-motion) .program-row > svg { transition:translate .3s var(--bounce); }
   html:not(.reduce-motion) .program-row:hover > svg { translate:3px -3px; }
+}
+
+/* A foil highlight follows the cursor while the print moves under the glass. */
+button:focus-visible > [data-browse-cover], .discover-title:focus-visible > .artwork,
+.library-cover:focus-visible {
+  outline: 2px solid #ffc39f;
+  outline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) :is([data-browse-cover], .discover-title > .artwork, .library-cover) {
+    transform-origin: 50% 50%;
+    transition: transform 520ms cubic-bezier(.2,1.5,.35,1), box-shadow 370ms ease;
+    &::before, &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      border-radius: inherit;
+      z-index: 2;
+      opacity: 0;
+      transition: opacity 300ms ease;
+    }
+    &::before {
+      background: radial-gradient(ellipse 78% 65% at var(--foil-x,50%) var(--foil-y,30%),
+        #fff2cf40, #ffabcf18 36%, transparent 78%);
+      box-shadow: inset 0 0 0 1px #ffe0cbad, inset 0 0 14px #ffd2b528;
+    }
+    &::after {
+      background: linear-gradient(115deg, transparent 33%, #ff96752b 40%, #ffedc959 46%,
+        #fff9f782 47%, #acebff40 49%, #ca9dff26 54%, transparent 63%);
+      background-size: 320% 100%;
+    }
+    & img { transition: opacity 280ms ease, scale 580ms cubic-bezier(.2,.85,.2,1); }
+  }
+  html:not(.reduce-motion) :is(button:hover > [data-browse-cover], .discover-title:hover > .artwork, .library-cover:hover) {
+    transform: perspective(700px) translateY(-6px) rotateX(var(--pitch, 0deg)) rotateY(var(--yaw, 0deg)) scale(1.035);
+    transition: transform 210ms ease-out, box-shadow 350ms ease;
+    box-shadow: 0 18px 28px -8px #080310db, 0 6px 20px -6px #ff977b66;
+    &::before { opacity: 1; }
+    &::after { animation: foil-sweep 920ms cubic-bezier(.22,.68,.35,1) both; }
+    & img { scale: 1.055; }
+  }
+}
+@keyframes foil-sweep {
+  0% { background-position: 100% 0; opacity: 0; }
+  22%, 55% { opacity: .85; }
+  100% { background-position: 0 0; opacity: 0; }
 }

@@ -13,7 +13,7 @@ import {
 import { SessionSpread } from "../../features/feed/SessionSpread";
 import { colors } from "../../theme";
 export default function Feed() {
-  const { session, preview, feed, feedFilter, selectFeed, changingFeed, error, newFeed, acceptFeed, refresh } =
+  const { session, preview, feed, feedFilter, selectFeed, changingFeed, loadingOlderFeed, loadOlderFeed, error, newFeed, acceptFeed, refresh } =
     useLudex();
   const [media, setMedia] = useState("all");
   const items = (session ? feed.items : preview?.feed.items ?? [])
@@ -90,6 +90,7 @@ export default function Feed() {
         ) : null}
         {session && changingFeed ? <ActivityIndicator accessibilityLabel="Loading activity" /> : null}
         {items.map(a => <SessionSpread key={a.id} activity={a} />)}
+        {session && feed.nextCursor && <Button loading={loadingOlderFeed} disabled={loadingOlderFeed || changingFeed} onPress={() => void loadOlderFeed()}>Load older activity</Button>}
         {session && !changingFeed && !error && !items.length && feed.items.length ? (
           <Empty title="No matching activity" text="Try another format to see more posts."
             action={() => setMedia("all")} label="All media" />

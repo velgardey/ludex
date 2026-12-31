@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("premiere remains operable with reduced motion and retains immediate navigation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/discover/");
-  await expect(page.getByRole("heading", { name: "Follow your curiosity." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Follow your curiosity" })).toBeVisible();
   await expect(page.locator(".premiere-stage")).toBeVisible();
   expect(await page.evaluate(() => document.getAnimations().filter(a => a.playState === "running").length)).toBe(0);
   await page.getByRole("button", { name: "Dune: Part Two", exact: true }).first().click();
@@ -27,8 +27,8 @@ test("changing motion preferences cancels the entrance without hiding controls",
   await expect(page.locator(".premiere-stage")).toBeVisible();
   await page.evaluate(() => document.documentElement.classList.add("reduce-motion"));
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === "running").length)).toBe(0);
-  await expect(page.getByRole("button", { name: "Find your next obsession" })).toBeVisible();
-  await page.getByRole("button", { name: "Find your next obsession" }).click();
+  await expect(page.getByRole("button", { name: "Search the catalog" })).toBeVisible();
+  await page.getByRole("button", { name: "Search the catalog" }).click();
   await expect(page.getByRole("textbox", { name: "Search catalog" })).toBeFocused();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.evaluate(() => document.documentElement.classList.remove("reduce-motion"));
@@ -69,12 +69,12 @@ test("low-data accounts do not request premiere art while settings resolve", asy
   });
   try {
     await page.goto("/discover/");
-    await expect(page.getByRole("button", { name: "Find your next obsession" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Search the catalog" })).toBeVisible();
     expect(art).toHaveLength(0);
     resolveSettings();
     await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("low-data"))).toBe(true);
     expect(art).toHaveLength(0);
-    await page.getByRole("button", { name: "Find your next obsession" }).click();
+    await page.getByRole("button", { name: "Search the catalog" }).click();
     await expect(page.getByRole("textbox", { name: "Search catalog" })).toBeFocused();
   } finally {
     resolveSettings();

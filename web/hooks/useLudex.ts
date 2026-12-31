@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LudexClient,
   type Activity,
+  type FeedQuery,
   type CatalogHit,
   type LibraryItem,
   type Preview,
@@ -29,6 +30,11 @@ export function useLudex() {
       "following",
     ),
     [social, setSocial] = useState<Record<string, ViewerStatus>>({});
+  const [mode, updateMode] = useState<FeedQuery["mode"]>();
+  const [cursor, setCursor] = useState<string>();
+  const [paging, setPaging] = useState(false);
+  const pendingCursor = useRef<string | undefined>(undefined);
+  const expanded = useRef(false);
   const client = useMemo(
     () =>
       new LudexClient({
@@ -41,7 +47,11 @@ export function useLudex() {
   const scope = useRef({ generation: 0, request: 0 });
   const feedRef = useRef(feed);
   const clearAccount = () => {
+    updateMode(undefined);
     scope.current.generation++;
+    setCursor(undefined);
+    setPaging(false);
+    expanded.current = false;
     setNewFeed(null);
     setFeed([]);
     feedRef.current = [];
@@ -52,13 +62,17 @@ export function useLudex() {
     setShowcase(null);
     setError("");
   };
-  const setFeedFilter = (filter: "following" | "friends") => {
-    if (filter === feedFilter) return;
+  const setFeedFilter = (filter: "following" | "friends", nextMode: FeedQuery["mode"]) => {
+    if (filter === feedFilter && nextMode === mode) return;
     scope.current.generation++;
+    setCursor(undefined);
+    setPaging(false);
+    expanded.current = false;
     setNewFeed(null);
     setFeed([]);
     feedRef.current = [];
     updateFeedFilter(filter);
+    updateMode(nextMode);
   };
   useEffect(() => {
     feedRef.current = feed;
@@ -112,7 +126,7 @@ export function useLudex() {
       if (session) {
         const panels = await readJournalPanels({
           catalog: () => client.searchCatalog(),
-          feed: () => client.readFeed({ limit: 20, filter: feedFilter }),
+          feed: () => client.readFeed({ limit: 20, filter: feedFilter, mode }),
           library: () => client.readLibrary(),
           people: () => client.discoverUsers(),
           showcase: () => client.readShowcase(session.user.id),
@@ -136,6 +150,8 @@ export function useLudex() {
           ]);
         }
         if (panels.feed) {
+          expanded.current = false;
+          setCursor(panels.feed.nextCursor);
           setFeed(panels.feed.items);
           feedRef.current = panels.feed.items;
           setNewFeed(null);
@@ -175,24 +191,25 @@ export function useLudex() {
           : "The journal could not refresh. Try again.",
       );
     }
-  }, [client, session, feedFilter]);
+  }, [client, session, feedFilter, mode]);
   useEffect(() => {
     if (ready) queueMicrotask(() => void refresh());
   }, [ready, refresh]);
   useEffect(() => {
     if (!session) return;
     const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || expanded.current) return;
       const generation = scope.current.generation;
       const request = ++scope.current.request;
       client
-        .readFeed({ limit: 20, filter: feedFilter })
+        .readFeed({ limit: 20, filter: feedFilter, mode })
         .then((p) => {
           if (
             generation !== scope.current.generation ||
             request !== scope.current.request
           )
             return;
+          pendingCursor.current = p.nextCursor;
           const old = feedRef.current;
           const visible = refreshVisibleFeed(old, p.items);
           feedRef.current = visible;
@@ -208,7 +225,7 @@ export function useLudex() {
         .catch(() => {});
     }, 30000);
     return () => clearInterval(timer);
-  }, [client, session, feedFilter]);
+  }, [client, session, feedFilter, mode]);
   const authenticate = async (
     mode: "signup" | "login",
     fields: {
@@ -255,9 +272,34 @@ export function useLudex() {
     newFeed,
     social,
     feedFilter,
-    setFeedFilter,
+    mode, cursor, paging,
+    setFeedFilter: (filter: "following" | "friends") => setFeedFilter(filter, mode),
+    setMode: (value: FeedQuery["mode"]) => setFeedFilter(feedFilter, value),
+    loadOlder: async () => {
+      if (!session || !cursor || paging) return;
+      const generation = scope.current.generation;
+      const request = ++scope.current.request;
+      expanded.current = true;
+      setPaging(true);
+      setNewFeed(null);
+      try {
+        const page = await client.readFeed({ limit: 20, filter: feedFilter, mode, cursor });
+        if (scope.current.generation !== generation || scope.current.request !== request) return;
+        const seen = new Set(feedRef.current.map(a=>a.id));
+        const merged = [...feedRef.current, ...page.items.filter(a=>!seen.has(a.id))];
+        feedRef.current = merged;
+        setFeed(merged);
+        setCursor(page.nextCursor);
+      } catch {
+        if (scope.current.generation === generation && scope.current.request === request)
+          setError("Older posts could not load. Refresh the feed and try again.");
+      } finally {
+        if (scope.current.generation === generation) setPaging(false);
+      }
+    },
     acceptNewFeed: () => {
       if (session && newFeed) {
+        setCursor(pendingCursor.current);
         setFeed(newFeed);
         feedRef.current = newFeed;
       }

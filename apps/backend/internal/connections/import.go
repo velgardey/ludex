@@ -86,7 +86,15 @@ func ParseCSV(reader io.Reader, source string) ([]ImportRow, error) {
 		if len(title) > 500 {
 			return nil, fmt.Errorf("title too long")
 		}
-		media := get(row, "media", "type")
+		media := strings.ToLower(get(row, "media", "type", "title type"))
+		switch media {
+		case "tv series", "tvseries", "tv mini series", "tv miniseries", "tvminiseries", "series":
+			media = "show"
+		case "short", "tv movie", "tvmovie", "film", "video", "tv special":
+			media = "movie"
+		case "video game", "videogame":
+			media = "game"
+		}
 		if media == "" {
 			media = "movie"
 		}
@@ -112,7 +120,7 @@ func ParseCSV(reader io.Reader, source string) ([]ImportRow, error) {
 			}
 		}
 		rating := 0.0
-		if raw := get(row, "rating"); raw != "" {
+		if raw := get(row, "your rating", "rating"); raw != "" {
 			v, e := strconv.ParseFloat(raw, 64)
 			if e != nil {
 				return nil, fmt.Errorf("invalid rating")
@@ -175,4 +183,19 @@ func Unseal(key, sealed []byte) ([]byte, error) {
 		return nil, fmt.Errorf("invalid encrypted credential")
 	}
 	return a.Open(nil, sealed[:a.NonceSize()], sealed[a.NonceSize():], []byte("ludex-connection-v1"))
+}
+
+// Leave remakes and other ambiguous title matches for manual review.
+func uniqueMatch(row ImportRow, matches []Match) string {
+	var id string
+	for _, m := range matches {
+		if (m.Media != "" && m.Media != row.Media) || !strings.EqualFold(m.Title, row.Title) || (row.Year != 0 && row.Year != m.Year) {
+			continue
+		}
+		if id != "" && m.ID != id {
+			return ""
+		}
+		id = m.ID
+	}
+	return id
 }

@@ -28,6 +28,21 @@ func TestThroughEpisodeUsesSingleExistingRun(t *testing.T) {
 	if err != nil || cmd.BaseVersion != 4 || cmd.Change.RunID != "run-1" || cmd.Liked != nil || cmd.Rating != nil || cmd.Audience.Kind != "private" {
 		t.Fatalf("proposal: %#v %v", cmd, err)
 	}
+	fixture.title.Episodes = append(fixture.title.Episodes, catalog.Episode{ID: "second-season", Season: 2, Number: 1})
+	for _, text := range []string{"I watched Example through S2E1", "I have watched Example up to season 2 episode 1 and liked it so far"} {
+		parts := throughPattern.FindStringSubmatch(text)
+		if parts == nil {
+			t.Fatal(text)
+		}
+		_, _, drafts := service.episodeProposal(t.Context(), "viewer", parts)
+		if len(drafts) != 1 {
+			t.Fatalf("missing proposal for %s", text)
+		}
+		cmd, _, err := decodeProgressCommand(string(drafts[0].Payload))
+		if err != nil || len(cmd.Change.EpisodeIDs) != 3 || cmd.Change.EpisodeIDs[2] != "second-season" {
+			t.Fatalf("incorrect range: %+v", cmd)
+		}
+	}
 	record.Runs = json.RawMessage(`[{"id":"run-1"},{"id":"run-2"}]`)
 	if _, _, actions := service.episodeProposal(t.Context(), "viewer", match); len(actions) != 0 {
 		t.Fatal("guessed a run")

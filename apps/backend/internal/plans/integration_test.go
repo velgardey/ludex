@@ -63,6 +63,47 @@ func TestPlanPersistsAndRejectsNonMembers(t *testing.T) {
 	var out map[string]any
 	json.Unmarshal(w.Body.Bytes(), &out)
 	id := out["id"].(string)
+	post := func(member, route, title string, want int) {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/api/plans/"+id+"/"+route, strings.NewReader(`{"titleId":"`+title+`"}`))
+		req.Header.Set("X-Test-User", member)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s status %d body %s", route, rec.Code, rec.Body.String())
+		}
+	}
+	post(alice, "shortlist", "one", 200)
+	post(alice, "shortlist", "two", 200)
+	post(eve, "vote", "one", 404)
+	post(bob, "vote", "missing", 400)
+	post(bob, "vote", "one", 200)
+	post(bob, "vote", "one", 200)
+	post(bob, "vote", "two", 200)
+	checkVotes := func(want int) {
+		req := httptest.NewRequest("GET", "/api/plans/"+id, nil)
+		req.Header.Set("X-Test-User", bob)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var detail struct {
+			Candidates []struct {
+				TitleID string
+				Votes   int
+				Voted   bool
+			}
+		}
+		if json.Unmarshal(rec.Body.Bytes(), &detail) != nil || len(detail.Candidates) != 2 {
+			t.Fatal(rec.Body.String())
+		}
+		for _, row := range detail.Candidates {
+			if row.TitleID == "two" && (row.Votes != want || row.Voted != (want == 1)) || row.TitleID == "one" && (row.Votes != 0 || row.Voted) {
+				t.Fatal(rec.Body.String())
+			}
+		}
+	}
+	checkVotes(1)
+	post(bob, "vote", "", 200)
+	checkVotes(0)
 	req = httptest.NewRequest("GET", "/api/plans/"+id, nil)
 	req.Header.Set("X-Test-User", eve)
 	w = httptest.NewRecorder()

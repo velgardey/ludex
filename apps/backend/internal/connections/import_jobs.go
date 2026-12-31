@@ -210,6 +210,9 @@ func (h *Handler) queueImport(w http.ResponseWriter, r *http.Request, user, batc
 		problem(w, http.StatusInternalServerError, "queue-failed")
 		return
 	}
+	if h.cfg.ImportQueued != nil {
+		h.cfg.ImportQueued()
+	}
 	output(w, http.StatusAccepted, map[string]any{"jobId": jobID, "status": "queued", "pollUrl": "/api/imports/jobs/" + jobID})
 }
 
@@ -437,7 +440,11 @@ func (h *Handler) importCommand(batchID string, row ImportRow) (json.RawMessage,
 				state = "planned"
 			}
 		}
-		patch := map[string]any{"state": state}
+		patch := map[string]any{}
+		// A rating or note on an existing title must not reset its progress.
+		if row.State != "" || *row.BaseVersion == 0 {
+			patch["state"] = state
+		}
 		if row.Media == "game" {
 			playedOn := row.PlayedOn
 			if playedOn == "" {
@@ -455,6 +462,9 @@ func (h *Handler) importCommand(batchID string, row ImportRow) (json.RawMessage,
 		}
 		if row.Note != "" {
 			patch["note"] = row.Note
+		}
+		if len(patch) == 0 {
+			return nil, nil, "", errors.New("no library changes")
 		}
 		raw, err := json.Marshal(map[string]any{"commandId": commandID, "titleId": row.MatchedTitleID, "baseVersion": *row.BaseVersion, "patch": patch})
 		return raw, h.cfg.ApplyLibrary, "library-updated", err

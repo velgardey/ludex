@@ -70,3 +70,14 @@ func TestCSVHalfPoints(t *testing.T) {
 		t.Fatal("accepted quarter-point rating")
 	}
 }
+
+func TestIMDbRatingAndAmbiguousTitle(t *testing.T) {
+	rows, err := ParseCSV(strings.NewReader("Const,Your Rating,Date Rated,Title,Title Type,Year\ntt3032476,9,2024-04-01,Better Call Saul,TV Series,2015\n"), "csv")
+	if err != nil || len(rows) != 1 || rows[0].Rating != 9 || rows[0].Media != "show" || rows[0].Date != "" {
+		t.Fatalf("rating import: %+v %v", rows, err)
+	}
+	matches := []Match{{ID: "one", Title: "Dune", Media: "movie", Year: 1984}, {ID: "two", Title: "Dune", Media: "movie", Year: 2021}}
+	if uniqueMatch(ImportRow{Title: "Dune", Media: "movie"}, matches) != "" || uniqueMatch(ImportRow{Title: "Dune", Year: 2021, Media: "movie"}, matches) != "two" {
+		t.Fatal("ambiguous identity")
+	}
+}

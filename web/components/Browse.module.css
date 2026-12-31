@@ -135,11 +135,6 @@
   .formats button { flex-direction: column; gap: 2px; padding-block: 6px; }
   .fields, .advanced, .credits { grid-template-columns: minmax(0,1fr); }
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :global(html:not(.reduce-motion)) .poster { transition: transform 270ms var(--bounce); }
-  :global(html:not(.reduce-motion)) .title:hover .poster { transform: translateY(-5px) rotate(-1deg); }
-}
-
 /* Keep the local, text-only covers distinct when artwork is unavailable. */
 .grid li:nth-child(5n + 2) :global(.art-fallback) {
   background: radial-gradient(circle at 50% 37%, #ffc68680 0 20%, transparent 20.5%),
@@ -166,3 +161,11 @@
   :global(html:not(.reduce-motion)) .genres button:nth-child(n+7) {animation:chipIn .32s var(--bounce);}
 }
 @keyframes chipIn {from {opacity:0;transform:translateY(-4px) scale(.94)} to {opacity:1;transform:none}}
+.skip {
+  min-height: 44px;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  color: var(--muted);
+}
+.skip:hover, .skip:focus-visible { color: var(--copper); }

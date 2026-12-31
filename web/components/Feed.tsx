@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+
 import {
   ArrowUpRight,
   BookmarkSimple,
@@ -10,11 +10,13 @@ import {
   Star,
   DotsThree,
 } from "@phosphor-icons/react";
-import type { Activity, CatalogHit, User } from "@ludex/client";
+import type { FeedQuery, Activity, CatalogHit, User } from "@ludex/client";
 import s from "./Feed.module.css";
 import { useReveal } from "../hooks/useReveal";
 import { Avatar, Artwork, Empty } from "./Primitives";
+const modes = [["All posts", undefined],["Reviews","reviews"],["Conversations","conversations"],["Liked","liked"]] as const;
 export function Feed({
+  mode, setMode,
   items,
   people,
   onTitle,
@@ -24,6 +26,8 @@ export function Feed({
   onDiscuss,
   onMenu,
 }: {
+  mode: FeedQuery["mode"];
+  setMode: (mode: FeedQuery["mode"]) => void;
   items: Activity[];
   people: User[];
   onTitle: (t: CatalogHit) => void;
@@ -33,15 +37,9 @@ export function Feed({
   onDiscuss: (a: Activity) => void;
   onMenu: (a: Activity) => void;
 }) {
-  const [mode, setMode] = useState("All posts");
-  const visible = items.filter(a => {
-    if (mode === "Reviews") return a.kind === "review" && !a.detailHidden;
-    if (mode === "Conversations") return a.replyCount > 0;
-    if (mode === "Liked") return a.likedByViewer;
-    return true;
-  });
+  const visible = items;
   const root = useReveal(visible.map(item => item.id).join(","));
-  if (!items.length)
+  if (!items.length && !mode)
     return (
       <Empty
         title="Your circle, unfolding."
@@ -50,17 +48,17 @@ export function Feed({
     );
   return (
     <div className="activity-list" ref={root}>
-      <div className={s.choices} role="group" aria-label="Filter loaded posts">
-        {["All posts", "Reviews", "Conversations", "Liked"].map(label => (
-          <button key={label} aria-pressed={mode === label} onClick={() => setMode(label)}>
+      <div className={s.choices} role="group" aria-label="Filter posts">
+        {modes.map(([label,value]) => (
+          <button key={label} aria-pressed={mode === value} onClick={() => setMode(value)}>
             {label}
           </button>
         ))}
       </div>
       {!visible.length && (
         <div className={s.empty} role="status">
-          No matches in these posts.
-          <button onClick={() => setMode("All posts")}>Show all posts</button>
+          No matching posts.
+          <button onClick={() => setMode(undefined)}>Show all posts</button>
         </div>
       )}
       {visible.map((a, index) => {

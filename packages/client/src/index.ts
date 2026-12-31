@@ -20,6 +20,10 @@ import type {
   User,
 } from "../../domain/src/types.ts";
 export * from "../../domain/src/index.ts";
+export type JournalEntry = {
+  id: string; titleId: string; title: string; media: CatalogHit["media"];
+  date: string; kind: string; minutes?: number; rating?: number;
+};
 export type FriendRating = { author: User; rating: number };
 export type ViewerStatus = {
   following: boolean;
@@ -132,6 +136,9 @@ export class LudexClient {
   }
   readLibrary(): Promise<LibraryItem[]> {
     return this.request("/library");
+  }
+  readJournal(year: number | "unknown"): Promise<JournalEntry[]> {
+    return this.request(`/journal?year=${year}`);
   }
   applyProgress(command: ProgressCommand): Promise<CommandResult> {
     return this.request("/progress", command);

@@ -1,6 +1,7 @@
 "use client";
 import { useContext, useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { StreamingToggle } from "./StreamingReminders";
 import Image from "next/image";
 import {
   ArrowUpRight,
@@ -41,6 +42,7 @@ type Props = {
   onReview: (t: CatalogHit) => void;
   onTalk: (t: CatalogHit) => void;
   onSave: (t: CatalogHit) => void;
+  onEdit?: (t: CatalogHit, patch: { note: string }) => void;
 };
 
 const usd = new Intl.NumberFormat("en-US", {
@@ -112,9 +114,11 @@ function Trailer({
 }
 
 function Availability({
+  owner,
   title,
   region,
 }: {
+  owner?: string;
   title: CatalogHit;
   region: string;
 }) {
@@ -151,6 +155,7 @@ function Availability({
           ))}
         </select>
       </div>
+      {owner && title.providerIds.tmdb && <StreamingToggle owner={owner} title={title} country={country} />}
       {offer ? (
         <div key={country} className={s.offers}>
           {(Object.keys(kinds) as (keyof typeof kinds)[]).map((kind) =>
@@ -197,6 +202,7 @@ export function TitleDetails({
   viewerId,
   onProfile,
   onAchievementsChanged,
+  onEdit,
 }: Props) {
   const art = useContext(ArtworkEnabled);
   // Direct title links and hydrated library items already include the detail payload.
@@ -364,6 +370,22 @@ export function TitleDetails({
                 </button>
               )}
             </div>
+            {item?.state === "planned" && onEdit && (
+              <label className={s.prewatchNote}>
+                Private pre-watch note
+                <textarea
+                  aria-label={`Private pre-watch note for ${t.title}`}
+                  rows={3}
+                  maxLength={4000}
+                  defaultValue={item.note ?? ""}
+                  placeholder="What are you looking forward to?"
+                  onBlur={(event) => {
+                    const note = event.currentTarget.value.trim();
+                    if (note !== (item.note ?? "")) onEdit(t, { note });
+                  }}
+                />
+              </label>
+            )}
             {playing && t.trailers?.length ? (
               <Trailer trailers={t.trailers} />
             ) : null}
@@ -418,6 +440,7 @@ export function TitleDetails({
                 onProfile={onProfile}
               />
             )}
+            {t.episodesPartial && <p role="status">Some seasons could not load. Reopen this series to retry.</p>}
             {t.tagline && <p className={s.tagline}>{t.tagline}</p>}
             {t.synopsis && <p className={s.synopsis}>{t.synopsis}</p>}
             <dl className={s.credits}>
@@ -484,6 +507,17 @@ export function TitleDetails({
                     onRefresh={onAchievementsChanged}
                   />
                 )}
+                {t.timeToBeat && <>
+                  <h3>Time to finish</h3>
+                  <div className={s.tags}>
+                    {([["Quick",t.timeToBeat.hastily],["Typical",t.timeToBeat.normally],["Completionist",t.timeToBeat.completely]] as const).map(([label,hours])=>hours ? <span key={label}>{label} · {hours} h</span>:null)}
+                  </div>
+                  <small>IGDB estimates{t.timeToBeat.count ? " · "+t.timeToBeat.count+" submissions" : ""}</small>
+                </>}
+                {!!t.multiplayerModes?.length && <>
+                  <h3>Play together</h3>
+                  {t.multiplayerModes.map((mode,i)=><p key={i}>{[mode.platform, mode.offlineCoop && "Local co-op"+(mode.offlineMax?" · up to "+mode.offlineMax:""), mode.onlineCoop && "Online co-op"+(mode.onlineMax?" · up to "+mode.onlineMax:""), mode.splitScreen && "Split screen"].filter(Boolean).join(" · ")}</p>)}
+                </>}
                 <h3>Play on</h3>
                 <div className={s.tags}>
                   {(t.platforms?.length
@@ -507,7 +541,7 @@ export function TitleDetails({
                 </div>
               </section>
             ) : (
-              result && <Availability title={t} region={region} />
+              result && <Availability owner={viewerId} title={t} region={region} />
             )}
             {!!t.cast?.length && media !== "game" && (
               <section>

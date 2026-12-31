@@ -135,7 +135,14 @@ func run() error {
 	aiConfig.Limits = companion.Limits{UserDailyMicros: 5000, MonthlyResponsesPerUser: 20, MonthlyBudgetMicros: 5000000, SharedDailyMicros: 150000, ResponsesInputMicrosPerMillion: micros("LUDEX_AI_INPUT_USD_PER_MILLION_TOKENS"), ResponsesOutputMicrosPerMillion: micros("LUDEX_AI_OUTPUT_USD_PER_MILLION_TOKENS"), EmbeddingMicrosPerMillion: micros("LUDEX_AI_EMBEDDING_USD_PER_MILLION_TOKENS"), MaxContextTokens: platform.Number("LUDEX_AI_MAX_INPUT_TOKENS", 4000), MaxOutputTokens: platform.Number("LUDEX_AI_MAX_OUTPUT_TOKENS", 600), MaxConcurrentRequests: 2, RequestsPerMinute: 6, MaxLibraryRecords: 12}
 	ai := companion.New(pool, aiConfig)
 	key, _ := hex.DecodeString(os.Getenv("LUDEX_TOKEN_ENCRYPTION_KEY"))
-	conn := connections.New(pool, connections.Config{ResolveUser: app.ResolveUser, ApplyProgress: app.ApplyProgress, ApplyLibrary: app.ApplyLibrary, EpisodeExists: func(ctx context.Context, title, episode string) (bool, error) {
+	queued := make(chan struct{}, 1)
+	notifyWorker := func() {
+		select {
+		case queued <- struct{}{}:
+		default:
+		}
+	}
+	conn := connections.New(pool, connections.Config{ImportQueued: notifyWorker, ResolveUser: app.ResolveUser, ApplyProgress: app.ApplyProgress, ApplyLibrary: app.ApplyLibrary, EpisodeExists: func(ctx context.Context, title, episode string) (bool, error) {
 		hit, e := app.GetTitle(ctx, title)
 		if e != nil {
 			return false, e
@@ -151,7 +158,7 @@ func run() error {
 		e := pool.QueryRow(ctx, "SELECT COALESCE((SELECT version FROM library_entries WHERE user_id=$1 AND title_id=$2),0)", user, title).Scan(&version)
 		return version, e
 	}, SteamKey: os.Getenv("STEAM_WEB_API_KEY"), EncryptionKey: key, Search: func(ctx context.Context, t, m, r string) ([]connections.Match, error) {
-		hits, e := cat.Search(ctx, t, m, r)
+		hits, e := app.SearchCatalog(ctx, t, m, r)
 		out := []connections.Match{}
 		for _, h := range hits {
 			out = append(out, connections.Match{ID: h.ID, Title: h.Title, Media: h.Media, Year: h.Year})
@@ -166,6 +173,34 @@ func run() error {
 	}
 	if command != "serve" {
 		return fmt.Errorf("command must be serve, migrate or work")
+	}
+	if os.Getenv("LUDEX_EMBEDDED_WORKER") == "true" {
+		workerCtx, stopWorker := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			// Recover interrupted leases and retries even without another submission.
+			ticker := time.NewTicker(2 * time.Minute)
+			defer ticker.Stop()
+			notifyWorker()
+			handlers := conn.WorkHandlers()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-queued:
+				case <-ticker.C:
+				}
+				n, err := jobs.Run(workerCtx, pool, handlers, 20)
+				if err != nil && workerCtx.Err() == nil {
+					slog.Warn("Import worker could not process queue")
+				}
+				if n == 20 {
+					notifyWorker()
+				}
+			}
+		}()
+		defer func() { stopWorker(); <-done }()
 	}
 	router := productRouter(app, ai, conn, plan)
 	server := &http.Server{Addr: platform.Env("LUDEX_HOST", "127.0.0.1") + ":" + platform.Env("PORT", "4000"), Handler: platform.Protect(router, origins), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}

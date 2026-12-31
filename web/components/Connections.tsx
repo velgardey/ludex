@@ -468,6 +468,7 @@ function ConnectionsContent({ client, signedIn, sessionKey, catalog = [], onSign
                             <SteamReview
                               key={row.id}
                               row={row}
+                              search={text=>api.searchCatalog(text,"game")}
                               catalog={catalog}
                               busy={steamBusy}
                               onConfirm={(choice) => confirmObservation(row.id, choice, true)}
@@ -503,7 +504,7 @@ function ConnectionsContent({ client, signedIn, sessionKey, catalog = [], onSign
                         onChange={(event) => changeSource(event.currentTarget.value as "csv" | "letterboxd")}
                         disabled={importBusy || loading}
                       >
-                        <option value="csv">Generic CSV</option>
+                        <option value="csv">Generic CSV or IMDb ratings</option>
                         <option value="letterboxd">Letterboxd export</option>
                       </select>
                     </label>
@@ -649,7 +650,7 @@ function ConnectionsContent({ client, signedIn, sessionKey, catalog = [], onSign
                       <h3 id="job-heading">{jobTitle(currentJob.value.status)}</h3>
                     </div>
                     {currentJob.value.status === "queued" || currentJob.value.status === "running" ? (
-                      <span className={styles.pulse} role="status">Working</span>
+                      <span className={styles.pulse} role="status">{currentJob.value.status === "queued" ? "Waiting for the import worker" : "Working"}</span>
                     ) : null}
                   </div>
                   {jobError ? (
@@ -952,11 +953,13 @@ function ObservationReview({
 }
 
 function SteamReview({
+  search,
   row,
   catalog,
   busy,
   onConfirm,
 }: {
+  search: (text:string)=>Promise<CatalogHit[]>;
   row: SteamPreviewObservation;
   catalog: CatalogHit[];
   busy: boolean;
@@ -965,13 +968,25 @@ function SteamReview({
   const [titleId, setTitleId] = useState("");
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const games = catalog.filter((item) => item.media === "game");
+  const [query,setQuery] = useState(row.title);
+  const [searching,setSearching] = useState(false);
+  const [results,setResults] = useState<CatalogHit[]>([]);
+  const games = [...new Map([...results,...catalog].filter(item=>item.media==="game").map(t=>[t.id,t])).values()];
   return (
     <li className={styles.steamRow}>
       <div className={styles.previewRow}>
-        <div><strong>{row.title}</strong><span>Steam App {row.appId} · {row.minutes.toLocaleString()} minutes</span></div>
+        <div><strong>{row.title}</strong><span>Steam App {row.appId} · {row.minutes.toLocaleString()} minutes on Steam. Playtime will not be imported.</span></div>
         <span className={styles.unmatched}>Choose a match</span>
       </div>
+      <label className={styles.field}>
+        <span>Search game catalog</span>
+        <input value={query} onChange={e=>setQuery(e.target.value)} />
+      </label>
+      <button className={styles.secondary} type="button" disabled={busy || searching || !query.trim()} onClick={async()=>{
+        setError("");setSearching(true);setTitleId("");
+        try{const found=await search(query.trim());setResults(found);if(!found.length)setError("No games found. Try another title.");}
+        catch{setError("Catalog search failed. Try again.");}finally{setSearching(false)}
+      }}>{searching?"Searching…":"Search games"}</button>
       <label className={styles.field}>
         <span>Match to a Ludex game</span>
         <select value={titleId} onChange={(event) => setTitleId(event.currentTarget.value)}>
@@ -996,7 +1011,7 @@ function SteamReview({
           }
         }}
       >
-        {confirming ? "Confirming…" : "Add confirmed game"}
+        {confirming ? "Confirming…" : "Save ownership only"}
       </button>
     </li>
   );

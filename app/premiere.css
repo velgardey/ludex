@@ -180,7 +180,7 @@ button svg { flex-shrink: 0; }
 @media (hover:hover) and (pointer:fine) {
   .premiere-poster:hover { transform: translateY(var(--poster-rise)) rotate(0deg); z-index: 4; }
   .premiere-poster:hover .premiere-poster-arrow { opacity: 1; }
-  .discover-title:hover .artwork,.showcase-covers button:hover .artwork,.library-cover:hover { transform: translateY(-6px) rotate(-1.5deg); box-shadow: 0 20px 25px #08030ca0; }
+  .showcase-covers button:hover .artwork { transform: translateY(-6px) rotate(-1.5deg); box-shadow: 0 20px 25px #08030ca0; }
   .activity-actions button:hover svg { transform: scale(1.1); }
 }
 @media (min-width:1800px) { .sidebar { left: calc((100vw - 1800px)/2); } }
@@ -292,14 +292,12 @@ button svg { flex-shrink: 0; }
 .lounge-invite { background-position: center top; background-size: 100% 140px; padding-top: 150px; background-repeat: no-repeat; }
 .lounge-invite:before { display: none; }
 /* A passing projector reflection belongs to the covers, rather than page chrome. */
-.discover-title .artwork::after,.showcase-covers .artwork::before,.library-cover::after {
+.showcase-covers .artwork::before {
   content: ''; position: absolute; inset: -20% -40%; z-index: 4; pointer-events: none;
   background: linear-gradient(110deg,transparent 35%,#fff7ed26 49%,transparent 64%);
   transform: translateX(-85%); opacity: 0;
 }
 @keyframes projector-pass { 0% { transform: translateX(-85%); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateX(85%); opacity: 0; } }
 @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
-  html:not(.reduce-motion) .discover-title:hover .artwork::after,
-  html:not(.reduce-motion) .showcase-covers button:hover .artwork::before,
-  html:not(.reduce-motion) .library-cover:hover::after { animation: projector-pass 600ms var(--ease) both; }
+  html:not(.reduce-motion) .showcase-covers button:hover .artwork::before { animation: projector-pass 600ms var(--ease) both; }
 }

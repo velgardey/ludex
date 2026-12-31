@@ -62,7 +62,7 @@ test("completion gives a weaker signal than liking, low ratings override complet
   const catalog = [title("seen"), title("next")];
   function score(patch: Partial<LibraryItem>) {
     const { picks } = recommendBacklog(
-      [{ ...emptyLibrary("seen"), ...patch }, emptyLibrary("next")],
+      [{ ...emptyLibrary("seen"), state: "completed", ...patch }, emptyLibrary("next")],
       catalog,
     );
     assert.deepEqual(picks.map((pick) => pick.title.id), ["next"]);
@@ -94,4 +94,12 @@ test("held-out pair accuracy improves on library order for contrasting synthetic
   }
   assert.equal(correct, 2);
   assert.equal(baseline, 1);
+});
+
+test("discovery excludes every existing library title and scores unseen options", () => {
+  const catalog = [title("seen","Drama"),title("saved","Drama")];
+  const library = [rated("seen",10), {...emptyLibrary("saved"),liked:true}];
+  const options = [...catalog, title("other","Comedy"),title("match","Drama"),title("match","Drama")];
+  assert.deepEqual(recommendBacklog(library,catalog,options).picks.map(p=>p.title.id),["match","other"]);
+  assert.deepEqual(recommendBacklog(library,catalog).picks.map(p=>p.title.id),["saved"]);
 });

@@ -8,6 +8,7 @@ import {
   LockSimple,
 } from "@phosphor-icons/react";
 import type { CatalogHit, Collection, LudexClient } from "@ludex/client";
+import { listProviderIds } from "../listTransfer";
 import { Artwork, Empty, Modal } from "./Primitives";
 export function Collections({
   client,
@@ -75,10 +76,7 @@ export function Collections({
       description: collection.description,
       items: rows.map((row, index) => ({
         rank: index + 1, title: row?.title, year: row?.year, type: row?.media,
-        ids: {
-          imdb: row?.providerIds?.imdb ?? row?.providerIds?.["imdb:title"],
-          tmdb: row?.providerIds?.[row.media === "show" ? "tmdb:tv" : "tmdb:movie"],
-        },
+        ids: row && listProviderIds(row),
       })),
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));

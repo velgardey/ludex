@@ -40,5 +40,7 @@ services:
         sync: false
       - key: LUDEX_DATABASE_MAX_CONNECTIONS
         value: "4"
+      - key: LUDEX_EMBEDDED_WORKER
+        value: "true"
       - key: LUDEX_AI_ENABLED
         value: "false"

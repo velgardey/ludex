@@ -110,6 +110,7 @@ func (a *App) readAccountExport(ctx context.Context, tx pgx.Tx, userID string) (
 		{`SELECT id,jsonb_build_object('kind',kind,'state',state,'availableAt',available_at,'attempts',attempts,'lastError',last_error,'createdAt',created_at) FROM work_jobs WHERE user_id=$1 ORDER BY created_at`, []any{userID}},
 		{`SELECT id,jsonb_build_object('title',title,'startsAt',starts_at,'version',version,'createdAt',created_at) FROM shared_plans WHERE owner_id=$1 ORDER BY created_at`, []any{userID}},
 		{`SELECT plan_id||':'||title_id,jsonb_build_object('planId',plan_id,'titleId',title_id,'addedBy',added_by) FROM plan_candidates WHERE added_by=$1 OR plan_id IN (SELECT id FROM shared_plans WHERE owner_id=$1) ORDER BY plan_id,title_id`, []any{userID}},
+		{`SELECT plan_id||':vote',jsonb_build_object('planId',plan_id,'votedTitleId',title_id) FROM plan_votes WHERE user_id=$1 ORDER BY plan_id`, []any{userID}},
 		{`SELECT plan_id,jsonb_build_object('planId',plan_id,'rsvp',rsvp) FROM plan_members WHERE user_id=$1 ORDER BY plan_id`, []any{userID}},
 		{`SELECT id,jsonb_build_object('planId',plan_id,'body',body,'scope',scope,'createdAt',created_at) FROM plan_messages WHERE user_id=$1 OR plan_id IN (SELECT id FROM shared_plans WHERE owner_id=$1) ORDER BY created_at`, []any{userID}},
 		{`SELECT id::text,jsonb_build_object('name',name,'createdAt',created_at) FROM circles WHERE owner_id=$1 ORDER BY created_at`, []any{userID}},

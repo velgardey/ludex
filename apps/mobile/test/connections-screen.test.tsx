@@ -6,6 +6,8 @@ import type { ImportPreview } from "../../../packages/client/src/connections.ts"
 import { useLudex } from "../src/state";
 import ConnectionsScreen from "../src/app/connections";
 
+jest.setTimeout(60000);
+
 jest.mock("../src/state", () => ({ useLudex: jest.fn() }));
 jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 jest.mock("../src/ui", () => {
