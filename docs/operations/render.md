@@ -19,6 +19,12 @@ This deploys the website and Go API under one HTTPS origin, with persistent Neon
    | `TMDB_READ_ACCESS_TOKEN` | TMDB API Read Access Token |
    | `TWITCH_CLIENT_ID` | Confidential Twitch app client ID |
    | `TWITCH_CLIENT_SECRET` | Active secret for that Twitch app |
+   | `OMDB_API_KEY` | OMDb key for external scores |
+   | `STEAM_WEB_API_KEY` | Steam key for library imports |
+   | `GOOGLE_ANDROID_CLIENT_ID` | Android OAuth client ID for native token verification |
+   | `LUDEX_MODERATOR_EMAILS` | Comma-separated emails of trusted moderators |
+   | `LUDEX_AZURE_OPENAI_ENDPOINT` | Your Azure resource base URL ending in `/openai/v1` |
+   | `LUDEX_AZURE_OPENAI_API_KEY` | Secret for that resource |
 
 4. Select **Deploy Blueprint**. Render creates one free Docker web service. On startup, Ludex applies migrations through the direct Neon connection. The API then starts with the pooled connection. The service starts again on each wake from idle. The migration command skips migrations it has already applied.
 5. Open the service and copy its HTTPS address. In Google Auth Platform, add that address to **Authorized JavaScript origins**. Add the same address followed by `/api/auth/google/callback` to **Authorized redirect URIs**. If the OAuth app is in testing, add your account as a test user. [Google Auth Platform](https://console.cloud.google.com/auth/clients)
@@ -26,7 +32,7 @@ This deploys the website and Go API under one HTTPS origin, with persistent Neon
 
 The Blueprint gets the web origin, allowed origin and Google callback from Render's assigned address. If you use a custom domain, set `LUDEX_WEB_ORIGIN` to that origin, and register its Google callback. Set `LUDEX_CORS_ORIGINS` and `GOOGLE_REDIRECT_URI` if you want explicit values. Use **Environment** to update credentials after the first Blueprint sync. The default Render region is Oregon. To choose another region, set the service's `region` in the Blueprint before you create it. [Render Blueprint reference](https://render.com/docs/blueprint-spec)
 
-The free setup keeps the migration credential in Render's service settings. The startup command removes it from the environment of the API process after migrations finish. Use the manual migration method below if you keep the migration credential on a separate machine. Azure chat is off by default. The embedded worker handles imports while the service is awake. See step 5 if you need an independent schedule.
+The free setup keeps the migration credential in Render's service settings. The startup command removes it from the environment of the API process after migrations finish. Use the manual migration method below if you keep the migration credential on a separate machine. Azure is enabled in this Blueprint. Cloud features require a configured resource and user consent. The embedded worker handles imports while the service is awake. See step 5 if you need an independent schedule.
 
 ## Install the Android app
 
@@ -76,7 +82,7 @@ Choose **New → Web Service** and select the repository.
 | Pre-deploy command on paid plans | `/bin/sh -c 'LUDEX_ALLOW_MIGRATIONS=true /ludex migrate'` |
 | Region | Closest available region to your Neon project |
 
-In **Environment**, use [the environment template](render.env.example) and fill the values privately. Render does not inherit Codex settings. Set `DATABASE_URL` to the pooled URL. Set `DIRECT_URL` on the web service if using the pre-deploy command. Render supplies `PORT`. Keep migration opt-in scoped to the command and keep server credentials out of public environment variables. The migration command opts in for that process only. Start with AI disabled. Only invite holders can create Google accounts. Production disables the local password flow. An empty invite closes new registration.
+In **Environment**, use [the environment template](render.env.example) and fill the values privately. Render does not inherit Codex settings. Set `DATABASE_URL` to the pooled URL. Set `DIRECT_URL` on the web service if using the pre-deploy command. Render supplies `PORT`. Keep migration opt-in scoped to the command and keep server credentials out of public environment variables. The migration command opts in for that process only. Use the Azure settings in step 6. Only invite holders can create Google accounts. Production disables the local password flow. An empty invite closes new registration.
 
 ### Free Render tier or separately managed migrations
 
@@ -104,9 +110,20 @@ The Blueprint sets `LUDEX_EMBEDDED_WORKER=true`. On an existing service, add thi
 
 For scheduled work independent of web traffic, set `LUDEX_EMBEDDED_WORKER=false`. Create **New → Cron Job** from the same branch, Dockerfile, context and region. Use `*/5 * * * *` as the schedule and `/ludex work` as the Docker command. Give it the same DATABASE_URL and catalog credentials. Add the same token encryption key and Steam key if used. Leave out the web pre-deploy command and OAuth secrets. Each run processes up to 20 queued jobs and exits. Use **Trigger Run** after submitting a small test import, and confirm a worker pass in logs. Pending jobs can otherwise wait until the next scheduled run.
 
-## 6. Enable Azure and verify
+## 6. Verify Azure and costs
 
-Use the optional fields in the template. Supply your exact Azure OpenAI v1 endpoint, API key, deployed chat and embedding names, and all three positive prices in USD per million tokens from your deployment billing terms. Change LUDEX_AI_ENABLED to true and redeploy. Check the in-app cloud preference and test one short title chat. If the app falls back, inspect deployment names, prices, budget limits and consent. No API key belongs in frontend code.
+The Blueprint enables AI. On an **existing service**, add any missing private fields from the table in step 3 under **Environment**. Render only prompts for `sync: false` fields during initial creation. Check the [Blueprint documentation](https://render.com/docs/blueprint-spec). Confirm that both deployment names match your Foundry resource. A missing key or endpoint leaves cloud responses unavailable. To disable paid requests, set `LUDEX_AI_ENABLED` to `"false"` in the Blueprint.
+
+The defaults match [Microsoft Azure OpenAI pricing](https://azure.microsoft.com/en-us/pricing/details/azure-openai/) for East US Data Zone, standard processing. The account billing agreement, region and deployment type determine actual charges. Update the Blueprint rates if they differ.
+
+| Model | USD per million input tokens | USD per million output tokens |
+| --- | ---: | ---: |
+| GPT-6 Luna, short context | 0.11 | 0.55 |
+| text-embedding-3-large | 0.143 | — |
+
+Azure lists embeddings per 1,000 tokens. Multiply that price by 1,000 for Ludex. A request with 4,000 uncached input tokens and 600 output tokens costs about $0.00077 at these rates, before embeddings. These values support the app's budget estimates. Configure Azure billing alerts separately.
+
+Sign in, enable cloud consent, and ask a question on a title. Check the server logs for `azureConfigured=true` and confirm the app returns a cloud response. The health endpoint alone cannot confirm Azure access.
 
 Verify the homepage, a hard refresh of /browse/, poster and trailer availability, regional listings, Google signup with the private invite, an 8.5 private log, reload, sign-out and sign-in, and a small import. Confirm the browser calls the same site's /api routes. Check rate limits under realistic traffic because the API currently counts TCP peers behind ingress. Before later schema changes take a database backup. A service rollback does not roll back Postgres.
 
