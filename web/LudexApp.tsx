@@ -1,6 +1,6 @@
 "use client";
 import { posterMotion } from "./posterMotion";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   ArrowsClockwise,
@@ -66,17 +66,25 @@ const navigation = [
   { id: "discover", label: "Discover", icon: Compass },
   { id: "profile", label: "Showcase", icon: BookmarkSimple },
 ] as const;
+function subscribeSidebar(callback: () => void) {
+  window.addEventListener("storage", callback);
+  return () => window.removeEventListener("storage", callback);
+}
+
+function readSidebar() {
+  try {
+    return localStorage.getItem("ludex-sidebar") === "collapsed";
+  } catch {
+    return false;
+  }
+}
+
 export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
   const data = useLudex();
   const { session, catalog, feed, library, people, showcase, client } = data;
-  const [collapsed, setCollapsed] = useState(false);
-  useLayoutEffect(() => {
-    try {
-      setCollapsed(localStorage.getItem("ludex-sidebar") === "collapsed");
-    } catch {
-      // Storage can be blocked in private windows.
-    }
-  }, []);
+  const savedSidebar = useSyncExternalStore(subscribeSidebar, readSidebar, () => false);
+  const [sidebarOverride, setCollapsed] = useState<boolean>();
+  const collapsed = sidebarOverride ?? savedSidebar;
   function toggleSidebar() {
     setCollapsed(!collapsed);
     try {
