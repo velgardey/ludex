@@ -46,16 +46,17 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	url := os.Getenv("DATABASE_URL")
-	if command == "migrate" {
-		url = platform.Env("DIRECT_URL", url)
+	source := "DATABASE_URL"
+	if command == "migrate" && os.Getenv("DIRECT_URL") != "" {
+		source = "DIRECT_URL"
 	}
+	url := strings.TrimSpace(os.Getenv(source))
 	if url == "" {
-		return fmt.Errorf("DATABASE_URL is required")
+		return fmt.Errorf("%s is required", source)
 	}
 	cfg, err := platform.PoolConfig(url, int32(platform.Number("LUDEX_DATABASE_MAX_CONNECTIONS", 4)))
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", source, err)
 	}
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("LUDEX_ENV")), "production") {
 		if err := validateProduction(command, cfg); err != nil {
@@ -67,11 +68,8 @@ func run() error {
 		return fmt.Errorf("database connection unavailable")
 	}
 	defer pool.Close()
-	ping, c := context.WithTimeout(ctx, 8*time.Second)
-	err = pool.Ping(ping)
-	c()
-	if err != nil {
-		return fmt.Errorf("database unavailable; verify server settings")
+	if err := waitForDatabase(ctx, pool.Ping); err != nil {
+		return fmt.Errorf("%s: %s", source, databaseHint(err))
 	}
 	if command == "migrate" {
 		if platform.Env("LUDEX_ENV", "development") != "development" && os.Getenv("LUDEX_ALLOW_MIGRATIONS") != "true" {
