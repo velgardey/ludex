@@ -11,7 +11,6 @@ async function fixture(browser: Browser, request: APIRequestContext) {
       email: `boundary-${crypto.randomUUID()}@example.test`,
       password: "Testing-Journal-2026",
       displayName: "Boundary Tester",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(result.ok()).toBeTruthy();

@@ -520,7 +520,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         <div className="sidebar-bottom">
           <button
             className="account-button"
-            aria-label={session ? "Account settings" : "Guest · Join the private beta"}
+            aria-label={session ? "Account settings" : "Guest · Start your journal"}
             title={collapsed ? (session ? "Account settings" : "Sign in") : undefined}
             onClick={() => (session ? go("settings") : setAuth(true))}
           >
@@ -533,7 +533,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                 {session?.user.displayName ?? "Guest"}
               </strong>
               <small>
-                {session ? "Your personal journal" : "Join the private beta"}
+                {session ? "Your personal journal" : "Start your journal"}
               </small>
             </span>
             <GearSix size={17} />

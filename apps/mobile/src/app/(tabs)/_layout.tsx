@@ -3,10 +3,10 @@ import { Platform } from "react-native";
 import { colors } from "../../theme";
 
 const tabs = [
-  ["index", "Feed", "dynamic_feed", "rectangle.stack", "rectangle.stack.fill"],
   ["library", "Library", "video_library", "books.vertical", "books.vertical.fill"],
-  ["discover", "Discover", "explore", "safari", "safari.fill"],
-  ["profile", "Profile", "person", "person.crop.circle", "person.crop.circle.fill"],
+  ["discover", "Browse", "explore", "safari", "safari.fill"],
+  ["feed", "Feed", "dynamic_feed", "rectangle.stack", "rectangle.stack.fill"],
+  ["me", "Profile", "person", "person.crop.circle", "person.crop.circle.fill"],
 ] as const;
 
 export default function Tabs() {

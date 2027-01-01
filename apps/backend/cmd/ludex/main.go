@@ -20,7 +20,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -87,10 +86,9 @@ func run() error {
 	}
 	origins := strings.Split(platform.Env("LUDEX_CORS_ORIGINS", "http://localhost:3000,http://localhost:3001"), ",")
 	app := core.New(pool, core.Config{
-		CursorSigningKey:      cursorKey,
-		Env:                   platform.Env("LUDEX_ENV", "development"),
-		InviteCode:            os.Getenv("LUDEX_LOCAL_INVITE"),
-		MaxAccounts:           100,
+		CursorSigningKey: cursorKey,
+		Env:              platform.Env("LUDEX_ENV", "development"),
+
 		GoogleWebClientID:     os.Getenv("GOOGLE_WEB_CLIENT_ID"),
 		GoogleWebClientSecret: os.Getenv("GOOGLE_WEB_CLIENT_SECRET"),
 		GoogleAndroidClientID: os.Getenv("GOOGLE_ANDROID_CLIENT_ID"),
@@ -130,7 +128,7 @@ func run() error {
 		}
 		return out, nil
 	}
-	aiConfig.Limits = companion.Limits{UserDailyMicros: 5000, MonthlyResponsesPerUser: 20, MonthlyBudgetMicros: 5000000, SharedDailyMicros: 150000, ResponsesInputMicrosPerMillion: micros("LUDEX_AI_INPUT_USD_PER_MILLION_TOKENS"), ResponsesOutputMicrosPerMillion: micros("LUDEX_AI_OUTPUT_USD_PER_MILLION_TOKENS"), EmbeddingMicrosPerMillion: micros("LUDEX_AI_EMBEDDING_USD_PER_MILLION_TOKENS"), MaxContextTokens: platform.Number("LUDEX_AI_MAX_INPUT_TOKENS", 4000), MaxOutputTokens: platform.Number("LUDEX_AI_MAX_OUTPUT_TOKENS", 600), MaxConcurrentRequests: 2, RequestsPerMinute: 6, MaxLibraryRecords: 12}
+	aiConfig.Limits = companion.Limits{MaxContextTokens: platform.Number("LUDEX_AI_MAX_INPUT_TOKENS", 4000), MaxOutputTokens: platform.Number("LUDEX_AI_MAX_OUTPUT_TOKENS", 600), MaxConcurrentRequests: 2, RequestsPerMinute: 6, MaxLibraryRecords: 12}
 	ai := companion.New(pool, aiConfig)
 	key, _ := hex.DecodeString(os.Getenv("LUDEX_TOKEN_ENCRYPTION_KEY"))
 	queued := make(chan struct{}, 1)
@@ -222,14 +220,6 @@ func run() error {
 	}
 	return err
 }
-func micros(key string) int64 {
-	v, e := strconv.ParseFloat(os.Getenv(key), 64)
-	if e != nil || v <= 0 {
-		return 0
-	}
-	return int64(v * 1000000)
-}
-
 func productRouter(app, ai, conn, plan http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/v1"), "/api")

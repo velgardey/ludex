@@ -7,7 +7,6 @@ test("private Dune Part Two viewing appears under its diary date and filters", a
       email: `diary-${crypto.randomUUID()}@example.test`,
       password: crypto.randomUUID(),
       displayName: "Diary Tester",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(signup.ok()).toBeTruthy();

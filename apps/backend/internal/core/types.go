@@ -16,10 +16,9 @@ type CatalogHit = catalog.Hit
 type Episode = catalog.Episode
 
 type Config struct {
-	CursorSigningKey      []byte
-	Env                   string
-	InviteCode            string
-	MaxAccounts           int
+	CursorSigningKey []byte
+	Env              string
+
 	GoogleWebClientID     string
 	GoogleWebClientSecret string
 	GoogleAndroidClientID string
@@ -140,22 +139,23 @@ type Run struct {
 }
 
 type LibraryItem struct {
-	// The companion uses title metadata internally. Keep the public library shape stable.
-	Title          string     `json:"-"`
-	Media          string     `json:"-"`
-	TitleID        string     `json:"titleId"`
-	Version        int64      `json:"version"`
-	State          string     `json:"state"`
-	Rating         *float64   `json:"rating,omitempty"`
-	Liked          *bool      `json:"liked,omitempty"`
-	Note           *string    `json:"note,omitempty"`
-	Owned          *bool      `json:"owned,omitempty"`
-	Archived       *bool      `json:"archived,omitempty"`
-	PlayedOn       string     `json:"playedOn,omitempty"`
-	Emulator       string     `json:"emulator,omitempty"`
-	Runs           []Run      `json:"runs"`
-	AchievementIDs []string   `json:"achievementIds"`
-	UpdatedAt      *time.Time `json:"updatedAt,omitempty"`
+	// The companion uses Title and Media privately. Mobile can request a compact card.
+	Card           json.RawMessage `json:"card,omitempty"`
+	Title          string          `json:"-"`
+	Media          string          `json:"-"`
+	TitleID        string          `json:"titleId"`
+	Version        int64           `json:"version"`
+	State          string          `json:"state"`
+	Rating         *float64        `json:"rating,omitempty"`
+	Liked          *bool           `json:"liked,omitempty"`
+	Note           *string         `json:"note,omitempty"`
+	Owned          *bool           `json:"owned,omitempty"`
+	Archived       *bool           `json:"archived,omitempty"`
+	PlayedOn       string          `json:"playedOn,omitempty"`
+	Emulator       string          `json:"emulator,omitempty"`
+	Runs           []Run           `json:"runs"`
+	AchievementIDs []string        `json:"achievementIds"`
+	UpdatedAt      *time.Time      `json:"updatedAt,omitempty"`
 }
 
 type Showcase struct {

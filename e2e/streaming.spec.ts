@@ -10,7 +10,6 @@ test("regional streaming updates persist, acknowledge and unsubscribe", async ({
       email: `stream-${crypto.randomUUID()}@example.test`,
       password: "Testing-Journal-2026",
       displayName: "Streaming Tester",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(signup.ok()).toBeTruthy();

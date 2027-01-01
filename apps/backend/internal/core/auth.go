@@ -9,13 +9,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math/big"
-	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -86,7 +84,6 @@ func (a *App) principal(ctx context.Context, userID string) (Principal, error) {
 }
 
 func (a *App) localSignup(ctx context.Context, input struct {
-	InviteCode  string `json:"inviteCode"`
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 	DisplayName string `json:"displayName"`
@@ -102,28 +99,11 @@ func (a *App) localSignup(ctx context.Context, input struct {
 	if !strings.Contains(email, "@") || len(email) > 320 || len(input.Password) < 12 || len(input.Password) > 1024 || len(name) < 1 || len(name) > 80 {
 		return Session{}, badRequest("invalid-signup")
 	}
-	if a.cfg.InviteCode == "" || !sameSecret(input.InviteCode, a.cfg.InviteCode) {
-		return Session{}, forbidden("invitation-required")
-	}
 	tx, err := a.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return Session{}, fmt.Errorf("begin signup: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7482415)`); err != nil {
-		return Session{}, fmt.Errorf("lock signup cohort: %w", err)
-	}
-	var count int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&count); err != nil {
-		return Session{}, fmt.Errorf("count accounts: %w", err)
-	}
-	maxAccounts := a.cfg.MaxAccounts
-	if maxAccounts <= 0 {
-		maxAccounts = 100
-	}
-	if count >= maxAccounts {
-		return Session{}, forbidden("cohort-full")
-	}
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM local_credentials WHERE email_normalized=$1)`, email).Scan(&exists); err != nil {
 		return Session{}, fmt.Errorf("check email: %w", err)
@@ -255,7 +235,6 @@ func (a *App) logout(ctx context.Context, token string) error {
 func (a *App) googleNative(ctx context.Context, raw struct {
 	IDToken     string `json:"idToken"`
 	ChallengeID string `json:"challengeId"`
-	InviteCode  string `json:"inviteCode"`
 }) (Session, error) {
 	if a.cfg.GoogleAndroidClientID == "" {
 		return Session{}, problem(http.StatusServiceUnavailable, "google-android-not-configured")
@@ -264,8 +243,8 @@ func (a *App) googleNative(ctx context.Context, raw struct {
 		return Session{}, badRequest("google-challenge-required")
 	}
 	stateHash := tokenHash(raw.ChallengeID)
-	var nonce, inviteHash, clientKind string
-	err := a.db.QueryRow(ctx, `DELETE FROM oauth_states WHERE state_hash=$1 AND client_kind='native' AND expires_at>now() RETURNING nonce,COALESCE(encode(invite_code_hash,'hex'),''),client_kind`, stateHash).Scan(&nonce, &inviteHash, &clientKind)
+	var nonce string
+	err := a.db.QueryRow(ctx, `DELETE FROM oauth_states WHERE state_hash=$1 AND client_kind='native' AND expires_at>now() RETURNING nonce`, stateHash).Scan(&nonce)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, unauthorized("google-challenge-expired")
 	}
@@ -276,10 +255,7 @@ func (a *App) googleNative(ctx context.Context, raw struct {
 	if err != nil {
 		return Session{}, err
 	}
-	if inviteHash != "" && !sameHash(tokenHash(raw.InviteCode), inviteHash) {
-		return Session{}, forbidden("invitation-required")
-	}
-	return a.googleSession(ctx, claims, raw.InviteCode)
+	return a.googleSession(ctx, claims)
 }
 
 func (a *App) googleChallenge(ctx context.Context) (map[string]string, error) {
@@ -316,22 +292,7 @@ func (a *App) googleStart(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("generate oauth nonce: %w", err)
 	}
-	invite := ""
-	if r.Method == http.MethodPost {
-		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || mediaType != "application/x-www-form-urlencoded" {
-			return badRequest("invalid-oauth-start-form")
-		}
-		if err := r.ParseForm(); err != nil {
-			return badRequest("invalid-oauth-start-form")
-		}
-		invite = r.PostForm.Get("inviteCode")
-	}
-	var inviteHash any
-	if invite != "" {
-		inviteHash = tokenHash(invite)
-	}
-	if _, err := a.db.Exec(r.Context(), `INSERT INTO oauth_states(state_hash,nonce,code_verifier,invite_code_hash,client_kind,redirect_uri,expires_at) VALUES($1,$2,$3,$4,'web',$5,now()+interval '10 minutes')`, tokenHash(state), nonce, verifier, inviteHash, a.cfg.RedirectURI); err != nil {
+	if _, err := a.db.Exec(r.Context(), `INSERT INTO oauth_states(state_hash,nonce,code_verifier,client_kind,redirect_uri,expires_at) VALUES($1,$2,$3,'web',$4,now()+interval '10 minutes')`, tokenHash(state), nonce, verifier, a.cfg.RedirectURI); err != nil {
 		return fmt.Errorf("store oauth state: %w", err)
 	}
 	cookieName := "ludex_oauth_state"
@@ -378,8 +339,8 @@ func (a *App) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	} else if observedKind != "native-browser" {
 		return unauthorized("invalid-oauth-state")
 	}
-	var nonce, verifier, inviteHash, redirectURI, clientKind, appChallenge string
-	err = a.db.QueryRow(r.Context(), `DELETE FROM oauth_states WHERE state_hash=$1 AND client_kind=$2 AND expires_at>now() RETURNING nonce,code_verifier,COALESCE(encode(invite_code_hash,'hex'),''),redirect_uri,client_kind,COALESCE(app_code_challenge,'')`, tokenHash(state), observedKind).Scan(&nonce, &verifier, &inviteHash, &redirectURI, &clientKind, &appChallenge)
+	var nonce, verifier, redirectURI, clientKind, appChallenge string
+	err = a.db.QueryRow(r.Context(), `DELETE FROM oauth_states WHERE state_hash=$1 AND client_kind=$2 AND expires_at>now() RETURNING nonce,code_verifier,redirect_uri,client_kind,COALESCE(app_code_challenge,'')`, tokenHash(state), observedKind).Scan(&nonce, &verifier, &redirectURI, &clientKind, &appChallenge)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return unauthorized("oauth-state-expired")
 	}
@@ -405,27 +366,18 @@ func (a *App) googleCallback(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	// An invitation is checked only for new identities; existing Google subjects
-	// can sign in without asking the user to reuse their original invitation.
-	inviteCode := ""
-	if inviteHash != "" {
-		if !sameHash(tokenHash(a.cfg.InviteCode), inviteHash) {
-			return forbidden("invitation-required")
-		}
-		inviteCode = a.cfg.InviteCode
-	}
 	if clientKind == "native-browser" {
 		if !validS256Challenge(appChallenge) {
 			return unauthorized("invalid-oauth-state")
 		}
-		handoff, err := a.createNativeBrowserHandoff(r.Context(), claims, inviteCode, appChallenge)
+		handoff, err := a.createNativeBrowserHandoff(r.Context(), claims, appChallenge)
 		if err != nil {
 			return err
 		}
 		http.Redirect(w, r, nativeHandoffURL(handoff, state), http.StatusSeeOther)
 		return nil
 	}
-	session, err := a.googleSession(r.Context(), claims, inviteCode)
+	session, err := a.googleSession(r.Context(), claims)
 	if err != nil {
 		return err
 	}
@@ -452,16 +404,13 @@ type googleClaims struct {
 	Nonce         string
 }
 
-func (a *App) googleSession(ctx context.Context, claims googleClaims, inviteCode string) (Session, error) {
+func (a *App) googleSession(ctx context.Context, claims googleClaims) (Session, error) {
 	tx, err := a.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return Session{}, fmt.Errorf("begin google session: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7482415)`); err != nil {
-		return Session{}, fmt.Errorf("lock signup cohort: %w", err)
-	}
-	user, err := a.googleUserTx(ctx, tx, claims, inviteCode)
+	user, err := a.googleUserTx(ctx, tx, claims)
 	if err != nil {
 		return Session{}, err
 	}
@@ -475,25 +424,15 @@ func (a *App) googleSession(ctx context.Context, claims googleClaims, inviteCode
 	return session, nil
 }
 
-func (a *App) googleUserTx(ctx context.Context, tx pgx.Tx, claims googleClaims, inviteCode string) (User, error) {
+func (a *App) googleUserTx(ctx context.Context, tx pgx.Tx, claims googleClaims) (User, error) {
 	var user User
-	err := tx.QueryRow(ctx, `SELECT u.id::text,u.display_name,COALESCE(u.email,''),u.roles,u.bio FROM google_identities g JOIN users u ON u.id=g.user_id WHERE g.issuer=$1 AND g.subject=$2 AND NOT u.disabled FOR UPDATE OF u`, claims.Issuer, claims.Subject).Scan(&user.ID, &user.DisplayName, &user.Email, &user.Roles, &user.Bio)
+	var disabled bool
+	err := tx.QueryRow(ctx, `SELECT u.id::text,u.display_name,COALESCE(u.email,''),u.roles,u.bio,u.disabled FROM google_identities g JOIN users u ON u.id=g.user_id WHERE g.issuer=$1 AND g.subject=$2 FOR UPDATE OF u`, claims.Issuer, claims.Subject).Scan(&user.ID, &user.DisplayName, &user.Email, &user.Roles, &user.Bio, &disabled)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if a.cfg.InviteCode == "" || !sameSecret(inviteCode, a.cfg.InviteCode) {
-			return User{}, forbidden("invitation-required")
-		}
-		var count int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&count); err != nil {
-			return User{}, fmt.Errorf("count accounts: %w", err)
-		}
-		maxAccounts := a.cfg.MaxAccounts
-		if maxAccounts <= 0 {
-			maxAccounts = 100
-		}
-		if count >= maxAccounts {
-			return User{}, forbidden("cohort-full")
-		}
 		name := strings.TrimSpace(claims.Name)
+		if runes := []rune(name); len(runes) > 80 {
+			name = string(runes[:80])
+		}
 		if name == "" {
 			name = "Ludex user"
 		}
@@ -517,6 +456,8 @@ func (a *App) googleUserTx(ctx context.Context, tx pgx.Tx, claims googleClaims, 
 		}
 	} else if err != nil {
 		return User{}, fmt.Errorf("find google identity: %w", err)
+	} else if disabled {
+		return User{}, unauthorized("account-disabled")
 	}
 	return user, nil
 }
@@ -677,11 +618,6 @@ func sameSecret(a, b string) bool {
 	left := sha256.Sum256([]byte(a))
 	right := sha256.Sum256([]byte(b))
 	return subtle.ConstantTimeCompare(left[:], right[:]) == 1
-}
-
-func sameHash(value []byte, expectedHex string) bool {
-	expected, err := hex.DecodeString(expectedHex)
-	return err == nil && len(value) == len(expected) && hmac.Equal(value, expected)
 }
 
 func nullString(value string) any {

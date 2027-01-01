@@ -2,22 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SqliteRepository } from "../src/store/sqlite.ts";
 import { AuthService } from "../src/auth/principal.ts";
-test("invited signup makes real empty account and hashed credentials; session persists and revoked token denied", async () => {
+test("signup makes real empty account and hashed credentials; session persists and revoked token denied", async () => {
   const repo = new SqliteRepository(":memory:");
   const auth = new AuthService(repo, {
     mode: "local",
-    inviteCode: "test-invite",
   });
-  await assert.rejects(
-    auth.signup({
-      inviteCode: "bad",
-      email: "a@example.test",
-      password: "long-enough-secret",
-      displayName: "Alice",
-    }),
-  );
   const session = await auth.signup({
-    inviteCode: "test-invite",
     email: "a@example.test",
     password: "long-enough-secret",
     displayName: "Alice",
@@ -31,7 +21,6 @@ test("invited signup makes real empty account and hashed credentials; session pe
   );
   const auth2 = new AuthService(repo, {
     mode: "local",
-    inviteCode: "test-invite",
   });
   assert.equal(
     (await auth2.verifyBearer(session.token)).userId,
@@ -47,11 +36,9 @@ test("invited signup makes real empty account and hashed credentials; session pe
 test("OIDC rejects unsigned and misconfigured tokens without accepting local passwords", async () => {
   const auth = new AuthService(new SqliteRepository(":memory:"), {
     mode: "oidc",
-    inviteCode: "ignored",
   });
   await assert.rejects(
     auth.signup({
-      inviteCode: "ignored",
       email: "a@example.test",
       password: "long-enough-secret",
       displayName: "Alice",
@@ -61,11 +48,9 @@ test("OIDC rejects unsigned and misconfigured tokens without accepting local pas
     auth.verifyBearer("eyJhbGciOiJub25lIn0.eyJzdWIiOiJhIn0."),
   );
 });
-test("OIDC verifies RS256 issuer audience expiry and invited subject binding using a local JWKS", async () => {
+test("OIDC verifies RS256 issuer audience expiry and automatic subject binding using a local JWKS", async () => {
   const { generateKeyPair, exportJWK, SignJWT } = await import("jose");
   const { createServer } = await import("node:http");
-  const { createHash } = await import("node:crypto");
-  const { stored } = await import("../src/store/repository.ts");
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
   jwk.kid = "test-key";
@@ -87,9 +72,9 @@ test("OIDC verifies RS256 issuer audience expiry and invited subject binding usi
     iss = issuer,
     aud = "ludex-test-api",
     exp = "5m",
-    sub = "invited-subject",
+    sub = "new-subject",
   ) =>
-    new SignJWT({})
+    new SignJWT({ name: "Alice", roles: ["moderator"] })
       .setProtectedHeader({ alg: "RS256", kid: "test-key" })
       .setIssuer(iss)
       .setAudience(aud)
@@ -97,25 +82,10 @@ test("OIDC verifies RS256 issuer audience expiry and invited subject binding usi
       .setIssuedAt()
       .setExpirationTime(exp)
       .sign(privateKey);
-  await assert.rejects(auth.verifyBearer(await token()), /invitation-required/);
-  await repo.transact("social", [
-    {
-      kind: "create",
-      value: stored("social", "account:oidc-user", {
-        user: { id: "oidc-user", displayName: "OIDC Alice", roles: ["user"] },
-        disabled: false,
-      }),
-    },
-    {
-      kind: "create",
-      value: stored(
-        "social",
-        `oidc:${createHash("sha256").update(`${issuer}|invited-subject`).digest("hex")}`,
-        { userId: "oidc-user" },
-      ),
-    },
-  ]);
-  assert.equal((await auth.verifyBearer(await token())).userId, "oidc-user");
+  const first = await auth.verifyBearer(await token());
+  assert.deepEqual(first.roles, ["user"]);
+  assert.equal((await auth.me(first)).displayName, "Alice");
+  assert.equal((await auth.verifyBearer(await token())).userId, first.userId);
   await assert.rejects(auth.verifyBearer(await token("https://wrong.test")));
   await assert.rejects(
     auth.verifyBearer(await token(issuer, "wrong-audience")),
@@ -123,9 +93,9 @@ test("OIDC verifies RS256 issuer audience expiry and invited subject binding usi
   await assert.rejects(
     auth.verifyBearer(await token(issuer, "ludex-test-api", "-1s")),
   );
-  await assert.rejects(
-    auth.verifyBearer(await token(issuer, "ludex-test-api", "5m", "uninvited")),
-  );
+  const second = await auth.verifyBearer(await token(issuer, "ludex-test-api", "5m", "other"));
+  assert.notEqual(second.userId, first.userId);
+  assert.equal((await repo.list("social", "account:")).length, 2);
   await new Promise<void>((r) => server.close(() => r()));
   repo.close();
 });

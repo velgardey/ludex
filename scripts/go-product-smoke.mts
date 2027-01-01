@@ -3,11 +3,6 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { LudexClient } from "../packages/client/src/index.ts";
 const baseUrl = process.env.LUDEX_SMOKE_API ?? "http://localhost:4000/api";
-const invite = process.env.LUDEX_SMOKE_INVITE;
-if (!invite)
-  throw new Error(
-    "Set local LUDEX_SMOKE_INVITE; this script creates disposable local accounts.",
-  );
 const suffix = randomUUID().slice(0, 8);
 const alice = new LudexClient({ baseUrl }),
   bob = new LudexClient({ baseUrl });
@@ -15,13 +10,11 @@ const a = await alice.signup({
   email: `alice-${suffix}@example.test`,
   displayName: "Mira · beta test",
   password: randomUUID(),
-  inviteCode: invite,
 });
 const b = await bob.signup({
   email: `bob-${suffix}@example.test`,
   displayName: "Noah · beta test",
   password: randomUUID(),
-  inviteCode: invite,
 });
 const movies = await alice.searchCatalog({ text: "Dune", media: "movie" });
 assert.ok(movies.length);

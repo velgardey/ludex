@@ -2,7 +2,7 @@ import React from "react";
 import { render } from "@testing-library/react-native";
 import { PaperProvider } from "react-native-paper";
 import { useLudex } from "../src/state";
-import Feed from "../src/app/(tabs)/index";
+import Feed from "../src/app/(tabs)/feed";
 
 jest.mock("../src/state", () => ({ useLudex: jest.fn() }));
 jest.mock("../src/features/feed/SessionSpread", () => ({
@@ -18,7 +18,7 @@ jest.mock("../src/ui", () => {
     Empty: () => null,
     LogButton: () => null,
     MediaFilters: () => null,
-    CinematicHeader: () => null,
+    JournalBar: () => null,
   };
 });
 

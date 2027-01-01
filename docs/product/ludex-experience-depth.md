@@ -2,7 +2,7 @@
 
 Date: 2026-10-06
 
-Status: proposals under discussion. Confirmed: Android-only global English-speaking free non-commercial beta, initially TV/PC gaming friend groups; public followers/reviews/discovery and opt-in public presence; atmospheric cinema lounge with showcase/feed quality first; about 100 invited accounts/10–20 simultaneous; US$10/month target potentially subsidized by Azure credits/deployments; capped conversational AI with confirmation before writes; Steam and desktop Chrome/Edge Netflix capture with optional detection. Migration and emulated-game provisions are required. Q1–Q32 are resolved; the user requested the implementation plan. No application or connector implementation is claimed.
+Status: proposals under discussion. Confirmed: Android-only global English-speaking free non-commercial beta, initially TV/PC gaming friend groups; public followers/reviews/discovery and opt-in public presence; atmospheric cinema lounge with showcase/feed quality first; about 100 accounts/10–20 simultaneous; US$10/month target potentially subsidized by Azure credits/deployments; capped conversational AI with confirmation before writes; Steam and desktop Chrome/Edge Netflix capture with optional detection. Migration and emulated-game provisions are required. Q1–Q32 are resolved; the user requested the implementation plan. No application or connector implementation is claimed.
 
 Read with [the original product brief](ludex-product-brief.md), [provider feasibility](../research/progress-sync-feasibility.md), [deeper provider research](../research/integration-depth-2026-10-06.md), and [mobile quality-of-life feasibility](../research/mobile-qol-feasibility.md).
 
@@ -18,7 +18,7 @@ The differentiation is proposed, not proven. Interview friend groups, then measu
 
 The user selected **Android only for now**, **global English-speaking beta**, **explicit per-source sharing followed by selected automatic posts**, **a central conversational AI companion**, **shared plans and scoped discussions**, and **curated themes/configurable shelves**. Scope is **about 100 users** with **ongoing monthly service cost within US$10**, using Azure access.
 
-The user accepts existing Azure credits/deployments as potential subsidies. The cost target is not a claim that portal access supplies free resources. Track actual metered cost and credit-adjusted cash paid separately; credit balance/expiry, subscription eligibility, existing deployment billing, token rates and storage/egress remain unverified. Build/operation will be through Codex; no deadline was provided. Design for 100 invited accounts and roughly 10–20 simultaneous users, as selected by the user.
+The user accepts existing Azure credits/deployments as potential subsidies. The cost target is not a claim that portal access supplies free resources. Track actual metered cost and credit-adjusted cash paid separately; credit balance/expiry, subscription eligibility, existing deployment billing, token rates and storage/egress remain unverified. Build/operation will be through Codex; no deadline was provided. Design for 100 accounts and roughly 10–20 simultaneous users, as selected by the user.
 
 The first beta does not need an iOS application. Android share intents, verified App Links and in-app quick log deserve early device validation; native widgets and companion delivery are separate milestones. The companion website supports useful public/shared pages and limited management; a globally hosted low-latency backend and always-on realtime cannot be promised inside the cost ceiling without evidence.
 
@@ -230,11 +230,11 @@ Following is readable by default; a session spread is the visual high point. Pro
 
 ## Budget constraint and product tradeoffs
 
-The user set a US$10/month target for about 100 invited accounts with 10–20 simultaneous users and accepts existing Azure credits/deployments as potential subsidies. [Azure budget feasibility](../research/azure-100-user-budget.md) has been reviewed against official source limits. The user selected single-region delivery with measured refresh and capped short AI conversations with fallback. Until region, subscription eligibility, actual model rate, credit conditions and measured usage are known, the monthly total cannot be confirmed.
+The user set a US$10/month target for about 100 accounts with 10–20 simultaneous users and accepts existing Azure credits/deployments as potential subsidies. [Azure budget feasibility](../research/azure-100-user-budget.md) has been reviewed against official source limits. The user selected single-region delivery with measured refresh and capped short AI conversations with fallback. Until region, subscription eligibility, actual model rate, credit conditions and measured usage are known, the monthly total cannot be confirmed.
 
 Proposed lean beta path: one production region, static companion pages where feasible, an on-demand backend, a verified free database allowance if eligible, small metered object storage and minimal telemetry, deterministic catalog/search filters plus a compact retrieval index, and capped text-model requests. Do not provision dedicated AI Search, API Management, Redis, paid realtime, multi-region replicas or managed always-on agents solely because they are common architecture components.
 
-Application-side cost controls include maximum input/output tokens, explicit conversation retrieval budgets, atomic reservations for simultaneous model requests, per-user allowances and one global allowance, retries charged to the same accounting flow, capped upload sizes, bounded image/storage retention, and logs without verbose personal payloads. A response count alone is insufficient because context/output/reasoning may vary in cost. Model usage accounting must use the selected deployment's billing units. No autonomous daily AI digests for every account in the initial budget scenario.
+The service limits request frequency and token counts. Operators can set billing alerts in Azure.
 
 Azure budget alerts should be used for visibility; they are not a guaranteed hard stop. A free database's pause-at-limit setting may prevent that database's overage but can disrupt the entire product. If a hard cost ceiling takes precedence over uptime, disclose the actual limit state and allow local manual capture to wait for recovery. Do not call a free-tier pause transparent reliability.
 
@@ -312,13 +312,12 @@ Q13–Q17 settled by the user: permitted minimal personal context with explicit 
 Fourth frontier completed:
 
 - **Q18 Cost scope:** hosting/AI for non-commercial beta, every ongoing service, or subsidized credits/deployments.
-- **Q19 AI allowance:** capped short responses, richer access for fewer users, or unlimited requirement.
 - **Q20 Global delivery:** one region with local feedback and measured refresh, essential sub-second friend updates, or narrower geographic pilot.
-- **Q21 Concurrency:** 100 invited accounts with 10–20 simultaneous, sustained daily-active audience, or 100 simultaneous users.
+- **Q21 Concurrency:** 100 accounts with 10–20 simultaneous, sustained daily-active audience, or 100 simultaneous users.
 - **Q22 Connector ordering:** Steam/Trakt, Steam/extension, or Steam/self-hosted TV sources.
 - **Q23 Operator/deadline:** team and timing; unknown remains explicit if not provided.
 
-Q18–Q23 settled by the user: existing Azure credits/deployments can subsidize; cap short conversations with fallback; single region/measured refresh; 100 invited with 10–20 simultaneous users; Steam plus browser extension first; build and operate through Codex. Deadline was not provided. Credit eligibility, catalog terms and actual rate quotes remain factual validation work, not assumptions.
+Q18–Q23 settled by the user: existing Azure credits/deployments can subsidize; cap short conversations with fallback; single region/measured refresh; 100 accounts with 10–20 simultaneous users; Steam plus browser extension first; build and operate through Codex. Deadline was not provided. Credit eligibility, catalog terms and actual rate quotes remain factual validation work, not assumptions.
 
 Fifth frontier completed:
 

@@ -210,8 +210,6 @@ func (a *App) deleteAccount(ctx context.Context, principal Principal) (map[strin
 	}{
 		{`DELETE FROM moderation_audit WHERE moderator_id=$1 OR target_id=$1::text`, []any{userID}},
 		{`DELETE FROM reports WHERE reporter_id=$1 OR target_id=$1::text`, []any{userID}},
-		{`DELETE FROM assistant_budget_windows WHERE scope_key=$1`, []any{"user:" + userID}},
-		{`DELETE FROM assistant_monthly_usage WHERE scope_key=$1`, []any{"user:" + userID}},
 		{`DELETE FROM plan_messages WHERE user_id=$1`, []any{userID}},
 		{`DELETE FROM plan_candidates WHERE added_by=$1`, []any{userID}},
 		{`DELETE FROM plan_members WHERE user_id=$1`, []any{userID}},

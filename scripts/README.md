@@ -6,4 +6,4 @@
 
 Browser tests create disposable local accounts and clean them up. Running against exported files uses `PLAYWRIGHT_BASE_URL=http://localhost:3001 pnpm test:e2e`; include3001 in `LUDEX_CORS_ORIGINS` on the local API. Static output can be served with `python -m http.server 3001 --directory out`. Production CORS must name actual permitted origins explicitly.
 
-Repeated test runs consume invitation slots even after account deletion, by design. For a clean disposable suite use a separate `LUDEX_DB_PATH`, such as `.local/e2e-final.sqlite`; stop the API before changing paths. Preserve existing databases rather than resetting a user's journal to recover quota. Tests remove their own active accounts, and private screenshots/traces from failed tests stay ignored in `test-results/`.
+For a clean disposable suite use a separate `LUDEX_DB_PATH`, such as `.local/e2e-final.sqlite`; stop the API before changing paths. Preserve existing databases rather than resetting a user's journal. Tests remove their own active accounts, and private screenshots/traces from failed tests stay ignored in `test-results/`.

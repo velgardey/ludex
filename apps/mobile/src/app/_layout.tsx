@@ -17,14 +17,16 @@ function Routes() {
         screenOptions={{
           headerStyle: { backgroundColor: colors.ink },
           headerTintColor: colors.pearl,
+          headerShadowVisible: false,
           headerTitleStyle: {
-            fontFamily: fontFaces.semibold,
+            fontFamily: fontFaces.bold,
             fontWeight: "normal",
           },
           contentStyle: { backgroundColor: colors.ink },
           animation: reducedMotion ? "none" : "default",
         }}
       >
+        <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="log"
@@ -50,7 +52,7 @@ function Routes() {
         <Stack.Screen name="auth" options={{ title: "Your Ludex journal" }} />
         <Stack.Screen
           name="companion"
-          options={{ title: "Companion", presentation: "formSheet" }}
+          options={{ title: "Luna" }}
         />
         <Stack.Screen
           name="collection-edit"

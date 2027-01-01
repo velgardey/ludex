@@ -20,6 +20,7 @@ export const colors = {
 };
 
 export const fontFaces = {
+  script: "LudexYellowtail",
   regular: "LudexSoraRegular",
   medium: "LudexSoraMedium",
   semibold: "LudexSoraSemiBold",

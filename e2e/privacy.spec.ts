@@ -9,7 +9,6 @@ test("private movie log remains off feed and receipt undo persists", async ({
       email: `privacy-${Date.now()}@example.test`,
       password: "Testing-Journal-2026",
       displayName: "Ellis",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(r.ok()).toBeTruthy();
@@ -102,7 +101,6 @@ test("browser export downloads authenticated owner journal", async ({
       email: `export-${Date.now()}@example.test`,
       password: "Testing-Journal-2026",
       displayName: "Quinn",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   const s = await r.json();

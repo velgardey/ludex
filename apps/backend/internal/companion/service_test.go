@@ -44,23 +44,15 @@ type testAction struct {
 	Status  string `json:"status"`
 }
 
-type testAllowance struct {
-	Remaining float64 `json:"remaining"`
-	Limit     float64 `json:"limit"`
-	ResetsAt  string  `json:"resetsAt"`
-}
-
 type testState struct {
-	Status    string           `json:"status"`
-	Allowance *testAllowance   `json:"allowance"`
-	Messages  []testAPIMessage `json:"messages"`
+	Status   string           `json:"status"`
+	Messages []testAPIMessage `json:"messages"`
 }
 
 type testMessageResult struct {
 	Status           string         `json:"status"`
 	Message          testAPIMessage `json:"message"`
 	AssistantMessage testAPIMessage `json:"assistantMessage"`
-	Allowance        *testAllowance `json:"allowance"`
 }
 
 func TestMessageWithoutAzureUsesOnlyCallerLibraryAndPersistsFallback(t *testing.T) {
@@ -303,7 +295,7 @@ func TestAzureResponsesCallIsBoundedAndCitationsAreFiltered(t *testing.T) {
 		t.Fatalf("filtered citations = %#v, want only library:dune", result.AssistantMessage.Citations)
 	}
 	if calls.Load() != 1 {
-		t.Fatalf("Azure calls = %d, want one metered responses call", calls.Load())
+		t.Fatalf("Azure calls = %d, want one response call", calls.Load())
 	}
 }
 
@@ -379,41 +371,6 @@ func TestProgressProposalRequiresConfirmationAndReplayCallsCoreOnce(t *testing.T
 	}
 }
 
-func TestSharedBudgetReservationIsAtomicAcrossConcurrentCallers(t *testing.T) {
-	db := setupCompanionDB(t)
-	userA, userB := uuid.NewString(), uuid.NewString()
-	addTestUsers(t, db.pool, userA, userB)
-	limits := testLimits()
-	limits.SharedDailyMicros = 2688 // 2048 input tokens plus 160 output tokens at configured rates.
-	limits.MonthlyBudgetMicros = 2688
-	limits.UserDailyMicros = 100000
-	store := newBudgetStore(db.pool, limits)
-	start := make(chan struct{})
-	results := make(chan error, 2)
-	for _, userID := range []string{userA, userB} {
-		go func(actor string) {
-			<-start
-			_, err := store.reserve(context.Background(), actor, uuid.NewString(), "responses", limits.MaxContextTokens, limits.MaxOutputTokens, limits.ResponsesInputMicrosPerMillion, limits.ResponsesOutputMicrosPerMillion)
-			results <- err
-		}(userID)
-	}
-	close(start)
-	first, second := <-results, <-results
-	accepted, exhausted := 0, 0
-	for _, err := range []error{first, second} {
-		if err == nil {
-			accepted++
-		} else if errors.Is(err, ErrAllowanceExhausted) {
-			exhausted++
-		} else {
-			t.Fatalf("reservation error = %v, want exhausted or accepted", err)
-		}
-	}
-	if accepted != 1 || exhausted != 1 {
-		t.Fatalf("accepted reservations=%d exhausted=%d, want 1 each", accepted, exhausted)
-	}
-}
-
 type testDatabase struct {
 	pool   *pgxpool.Pool
 	admin  *pgx.Conn
@@ -449,12 +406,14 @@ func setupCompanionDB(t *testing.T) *testDatabase {
 	if _, err := pool.Exec(ctx, `CREATE TABLE users(id uuid PRIMARY KEY)`); err != nil {
 		t.Fatalf("create core user fixture: %v", err)
 	}
-	migration, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "002_companion.sql"))
-	if err != nil {
-		t.Fatalf("read companion migration: %v", err)
-	}
-	if _, err := pool.Exec(ctx, string(migration)); err != nil {
-		t.Fatalf("apply companion migration: %v", err)
+	for _, name := range []string{"002_companion.sql", "009_retire_ai_costs.sql"} {
+		migration, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", name))
+		if err != nil {
+			t.Fatalf("read companion migration: %v", err)
+		}
+		if _, err := pool.Exec(ctx, string(migration)); err != nil {
+			t.Fatalf("apply companion migration: %v", err)
+		}
 	}
 	t.Cleanup(func() {
 		pool.Close()
@@ -509,18 +468,11 @@ func testCloudConfig(userID, endpoint string, loader func(context.Context, strin
 
 func testLimits() Limits {
 	return Limits{
-		UserDailyMicros:                 100000,
-		SharedDailyMicros:               1000000,
-		ResponsesInputMicrosPerMillion:  1000000,
-		ResponsesOutputMicrosPerMillion: 4000000,
-		EmbeddingMicrosPerMillion:       0,
-		MonthlyResponsesPerUser:         20,
-		MonthlyBudgetMicros:             5000000,
-		MaxContextTokens:                2048,
-		MaxOutputTokens:                 160,
-		MaxConcurrentRequests:           2,
-		RequestsPerMinute:               12,
-		MaxLibraryRecords:               30,
+		MaxContextTokens:      2048,
+		MaxOutputTokens:       160,
+		MaxConcurrentRequests: 2,
+		RequestsPerMinute:     12,
+		MaxLibraryRecords:     30,
 	}
 }
 

@@ -1,25 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, ScrollView } from "react-native";
-import {
-  Button,
-  Chip,
-  Checkbox,
-  HelperText,
-  SegmentedButtons,
-  Text,
-  TextInput,
-} from "react-native-paper";
+import { View, FlatList, StyleSheet } from "react-native";
+import { Button, Chip, Checkbox, HelperText, ActivityIndicator, Text, TextInput } from "react-native-paper";
 import { randomUUID } from "expo-crypto";
-import type {
-  CatalogHit,
-  LibraryItem,
-  ProgressCommand,
-  ProgressChange,
-  Audience,
-} from "@ludex/domain";
+import type { CatalogHit, LibraryItem, ProgressCommand, ProgressChange, Audience } from "@ludex/domain";
 import { buildLog, nextEpisodeId } from "./model";
 import { describeRun } from "@ludex/domain";
-import { styles } from "../../ui";
+import { MotionPressable, Art, styles } from "../../ui";
+import { LinearGradient } from "expo-linear-gradient";
+import { ChoiceRow, LogDate, LogRating, localDay } from "./LogControls";
 import { colors, display } from "../../theme";
 export type Draft = {
   kind: ProgressChange["kind"];
@@ -52,12 +40,8 @@ export function LogForm({
 }) {
   const [form, setForm] = useState<Draft>({
     kind:
-      title.media === "movie"
-        ? "movie-viewed"
-        : title.media === "show"
-          ? "episode-watched"
-          : "game-session",
-    day: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+      title.media === "movie" ? "movie-viewed" : title.media === "show" ? "episode-watched" : "game-session",
+    day: localDay(),
     rating: "",
     note: "",
     liked: false,
@@ -68,20 +52,25 @@ export function LogForm({
     emulator: item?.emulator ?? "",
     milestone: "",
     hideSpoilers: false,
-    newRun: title.media === "movie" && !!item?.runs.some(run => run.movieViewed),
-    selectedRunId: (title.media === "show" || title.media === "game") && item?.runs.length === 1 ? item.runs[0].id : "",
+    newRun: title.media === "movie" && !!item?.runs.some((run) => run.movieViewed),
+    selectedRunId:
+      (title.media === "show" || title.media === "game") && item?.runs.length === 1 ? item.runs[0].id : "",
     ...draft,
   });
+  const [extras, setExtras] = useState(!!draft?.note || !!draft?.emulator);
+  const [timer, setTimer] = useState(draft?.kind === "session-started" || draft?.kind === "session-ended");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const submitting = useRef(false);
-  const commandId = useRef(randomUUID());
-  const runId = useRef(randomUUID());
+  const [commandId] = useState(() => randomUUID());
+  const [runId] = useState(() => randomUUID());
+  const edited = useRef(false);
   useEffect(() => {
-    onDraft?.(form);
+    if (edited.current && !submitting.current) onDraft?.(form);
   }, [form]);
   const update = (patch: Partial<Draft>) => {
+    edited.current = true;
     setForm((v) => ({ ...v, ...patch }));
     setError("");
   };
@@ -94,20 +83,16 @@ export function LogForm({
         ...form,
         title,
         item,
-        commandId: commandId.current,
+        commandId,
         runId: form.newRun
-          ? runId.current
-          : (form.selectedRunId || (item?.runs.length === 1 ? item.runs[0].id : "") || runId.current),
+          ? runId
+          : form.selectedRunId || (item?.runs.length === 1 ? item.runs[0].id : "") || runId,
         audience: { kind: form.audience } as Audience,
       });
       await onSave(command);
       setSaved(true);
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Could not save. Your draft is retained.",
-      );
+      setError(e instanceof Error ? e.message : "Could not save. Your draft is retained.");
       submitting.current = false;
     } finally {
       setBusy(false);
@@ -123,87 +108,90 @@ export function LogForm({
           ]
         : [
             { value: "game-session", label: "Session" },
-            { value: "story-completed", label: "Story complete" },
+            { value: "story-completed", label: "Finished" },
             { value: "milestone", label: "Milestone" },
           ];
+  const episodes = (title.episodes ?? []).filter(
+    (e) => e.releasedAt && e.releasedAt <= new Date().toISOString(),
+  );
+  const current = Math.max(
+    0,
+    episodes.findIndex((e) => e.id === form.episodeId),
+  );
+  const selectKind = (kind: Draft["kind"]) => update({ kind });
   return (
-    <View>
-      <Text
-        variant="headlineSmall"
-        style={[display, { fontSize: 25, lineHeight: 31, textAlign: "center", marginBottom: 8 }]}
-      >
-        {title.title}
-      </Text>
-      <Text
-        variant="bodyMedium"
-        style={{ color: colors.muted, textAlign: "center", marginBottom: 20 }}
-      >
-        {title.year} · {title.media}
-        {title.platform ? ` · Original: ${title.platform}` : ""}
-      </Text>
-      <SegmentedButtons
-        value={form.kind}
-        onValueChange={(kind) => update({ kind: kind as Draft["kind"] })}
-        buttons={choices}
-        style={{ marginBottom: 12 }}
-      />
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          gap: 8,
-          marginBottom: 16,
-        }}
-      >
-        <Chip
-          selected={form.kind === "session-started"}
-          onPress={() => update({ kind: "session-started" })}
-        >
-          Start now
-        </Chip>
-        <Chip
-          selected={form.kind === "session-ended"}
-          onPress={() => update({ kind: "session-ended" })}
-        >
-          End session
-        </Chip>
-      </View>
-      <Text
-        variant="bodySmall"
-        style={{ color: colors.muted, marginBottom: 16 }}
-      >
-        Starting or ending a session does not mark it complete.
-      </Text>
+    <View style={{ gap: 12 }}>
+      <LinearGradient colors={["#5b3162aa", "#2e1c39b0"]} style={sheet.hero}>
+        <View style={{ width: 60 }}>
+          <Art title={title} borderRadius={13} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text variant="titleLarge" style={[display, { fontSize: 21, lineHeight: 27 }]}>
+            {title.title}
+          </Text>
+          <Text style={styles.metadata}>
+            {title.year ? title.year + " · " : ""}
+            {title.media}
+            {title.platform ? " · " + title.platform : ""}
+          </Text>
+        </View>
+      </LinearGradient>
+      {timer ? (
+        <>
+          <ChoiceRow
+            choices={[
+              { value: "session-started", label: "Start now" },
+              { value: "session-ended", label: "End session" },
+            ]}
+            value={form.kind}
+            onChange={selectKind}
+          />
+          <Text style={styles.metadata}>Starting or ending a session does not mark it complete.</Text>
+        </>
+      ) : choices.length > 1 ? (
+        <ChoiceRow choices={choices} value={form.kind} onChange={selectKind} />
+      ) : null}
       {form.kind === "episode-watched" || form.kind === "episode-skipped" ? (
         <View>
           <Text variant="labelLarge">Choose episode</Text>
-          <ScrollView horizontal style={{ marginVertical: 12 }}>
-            {title.episodes?.map((e) => (
-              <Chip
-                key={e.id}
-                selected={e.id === form.episodeId}
-                style={{ marginRight: 8 }}
-                onPress={() => update({ episodeId: e.id })}
-              >
-                {e.season !== undefined
-                  ? `S${e.season} E${e.number ?? e.order}`
-                  : `Episode ${e.order}`}
-              </Chip>
-            ))}
-          </ScrollView>
+          {episodes.length ? (
+            <FlatList
+              horizontal
+              data={episodes}
+              initialScrollIndex={current}
+              getItemLayout={(_, index) => ({ length: 110, offset: 110 * index, index })}
+              keyExtractor={(episode) => episode.id}
+              contentContainerStyle={{ paddingVertical: 8 }}
+              extraData={form.episodeId}
+              renderItem={({ item: e }) => (
+                <Chip
+                  selected={e.id === form.episodeId}
+                  style={{ width: 104, marginRight: 6 }}
+                  onPress={() => update({ episodeId: e.id })}
+                >
+                  {e.season !== undefined ? `S${e.season} E${e.number ?? e.order}` : `Episode ${e.order}`}
+                </Chip>
+              )}
+            />
+          ) : (
+            <Text style={styles.metadata}>
+              No released episodes available. Check your connection or start a session below.
+            </Text>
+          )}
+          {title.episodesPartial && <Text style={styles.metadata}>Only some seasons are available.</Text>}
         </View>
       ) : null}
       {form.kind === "game-session" || form.kind === "story-completed" ? (
-          <TextInput
-            mode="outlined"
-            label="Minutes (optional)"
-            value={form.minutes}
-            onChangeText={(minutes) => update({ minutes })}
-            keyboardType="number-pad"
-            style={styles.input}
-          />
+        <TextInput
+          mode="outlined"
+          label="Minutes (optional)"
+          value={form.minutes}
+          onChangeText={(minutes) => update({ minutes })}
+          keyboardType="number-pad"
+          style={styles.input}
+        />
       ) : null}
-      {form.kind === "game-session" ? (
+      {form.kind === "game-session" && extras ? (
         <>
           <TextInput
             mode="outlined"
@@ -234,87 +222,159 @@ export function LogForm({
         <View style={{ marginVertical: 8 }}>
           <Text variant="titleSmall">Choose a run</Text>
           {(item?.runs ?? []).map((run, index) => (
-            <Button key={run.id} mode={!form.newRun && (form.selectedRunId === run.id || (!form.selectedRunId && item?.runs.length === 1)) ? "contained-tonal" : "outlined"}
-            onPress={() => update({ selectedRunId: run.id, newRun: false, episodeId: nextEpisodeId(title, item, new Date().toISOString(), run.id) ?? form.episodeId })}>
+            <Button
+              key={run.id}
+              mode={
+                !form.newRun &&
+                (form.selectedRunId === run.id || (!form.selectedRunId && item?.runs.length === 1))
+                  ? "contained-tonal"
+                  : "outlined"
+              }
+              onPress={() =>
+                update({
+                  selectedRunId: run.id,
+                  newRun: false,
+                  episodeId: nextEpisodeId(title, item, new Date().toISOString(), run.id) ?? "",
+                })
+              }
+            >
               {describeRun(run, index)}
             </Button>
           ))}
-          <Button mode={form.newRun || (!form.selectedRunId && (item?.runs.length ?? 0) > 1) ? "contained-tonal" : "outlined"}
-            onPress={() => update({ selectedRunId: "", newRun: true })}>Start a new run</Button>
-          {(item?.runs.length ?? 0) > 1 && !form.selectedRunId && !form.newRun ? <HelperText type="error" visible>Select a run or start a new one.</HelperText> : null}
+          <Button
+            mode={
+              form.newRun || (!form.selectedRunId && (item?.runs.length ?? 0) > 1)
+                ? "contained-tonal"
+                : "outlined"
+            }
+            onPress={() => update({ selectedRunId: "", newRun: true, episodeId: nextEpisodeId(title) ?? "" })}
+          >
+            Start a new run
+          </Button>
+          {(item?.runs.length ?? 0) > 1 && !form.selectedRunId && !form.newRun ? (
+            <HelperText type="error" visible>
+              Select a run or start a new one.
+            </HelperText>
+          ) : null}
         </View>
-      ) : (title.media === "movie" && !!item?.runs.some(run => run.movieViewed)) ? (
-        <Checkbox.Item label="Start a new run / rewatch" status={form.newRun ? "checked" : "unchecked"} onPress={() => update({ newRun: !form.newRun })} />
+      ) : title.media === "movie" && !!item?.runs.some((run) => run.movieViewed) ? (
+        <Checkbox.Item
+          label="Start a new run / rewatch"
+          status={form.newRun ? "checked" : "unchecked"}
+          onPress={() => update({ newRun: !form.newRun })}
+        />
       ) : null}
-      <TextInput
-        mode="outlined"
-        label="Date (YYYY-MM-DD)"
-        value={form.day}
-        onChangeText={(day) => update({ day })}
-        style={styles.input}
+      <LogDate day={form.day} onChange={(day) => update({ day })} />
+      <LogRating
+        rating={form.rating}
+        liked={form.liked}
+        onChange={(rating) => update({ rating })}
+        onLike={() => update({ liked: !form.liked })}
       />
-      <TextInput
-        mode="outlined"
-        accessibilityLabel="Rating (optional, 0.5–10)"
-        label="Rating (optional, 0.5–10)"
-        value={form.rating}
-        onChangeText={(rating) => update({ rating })}
-        keyboardType="decimal-pad"
-        style={styles.input}
-      />
-      <Checkbox.Item
-        label="Liked it"
-        status={form.liked ? "checked" : "unchecked"}
-        onPress={() => update({ liked: !form.liked })}
-      />
-      <TextInput
-        mode="outlined"
-        label="A note for your journal (optional)"
-        multiline
-        value={form.note}
-        onChangeText={(note) => update({ note })}
-        maxLength={4000}
-        style={styles.input}
-      />
-      <Text variant="titleMedium" style={{ marginVertical: 12 }}>
-        Share this log
-      </Text>
-      <SegmentedButtons
+      <ChoiceRow
         value={form.audience}
-        onValueChange={(audience) =>
-          update({ audience: audience as Draft["audience"] })
-        }
-        buttons={[
+        onChange={(audience: Draft["audience"]) => update({ audience })}
+        choices={[
           { value: "private", label: "Private" },
-          { value: "public", label: "Public" },
           { value: "friends", label: "Friends" },
+          { value: "public", label: "Public" },
         ]}
       />
-      <Text variant="bodyMedium" style={{ color: colors.muted, marginTop: 10 }}>
+      <Text style={styles.metadata}>
         {form.audience === "private"
           ? "Private journal"
           : form.audience === "public"
             ? "This log and note will be visible publicly."
             : "Only accepted friends can see this log."}
       </Text>
-      <Checkbox.Item
-        label="Hide note as a spoiler"
-        status={form.hideSpoilers ? "checked" : "unchecked"}
-        onPress={() => update({ hideSpoilers: !form.hideSpoilers })}
-      />
-      <HelperText type="error" visible={!!error}>
-        {error}
-      </HelperText>
-      <Button
-        mode="contained"
-        loading={busy}
-        disabled={busy || saved || ((title.media === "show" || title.media === "game") && (item?.runs.length ?? 0) > 1 && !form.selectedRunId && !form.newRun)}
+      <View style={sheet.actions}>
+        <Button
+          compact
+          icon="pencil-outline"
+          accessibilityState={{ expanded: extras }}
+          onPress={() => setExtras(!extras)}
+        >
+          {extras ? "Less" : form.note ? "Edit note" : "Add details"}
+        </Button>
+        <Button
+          compact
+          icon="clock-outline"
+          onPress={() => {
+            setTimer(!timer);
+            selectKind(timer ? choices[0].value : "session-started");
+          }}
+        >
+          {timer ? "Back to log" : "Track session"}
+        </Button>
+      </View>
+      {extras && (
+        <>
+          <TextInput
+            mode="outlined"
+            label="A note for your journal (optional)"
+            multiline
+            value={form.note}
+            onChangeText={(note) => update({ note })}
+            maxLength={4000}
+            style={styles.input}
+          />
+          <Checkbox.Item
+            label="Hide note as a spoiler"
+            status={form.hideSpoilers ? "checked" : "unchecked"}
+            onPress={() => update({ hideSpoilers: !form.hideSpoilers })}
+          />
+        </>
+      )}
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: colors.error }}>
+          {error}
+        </Text>
+      ) : null}
+      <MotionPressable
+        accessibilityRole="button"
+        disabled={
+          busy ||
+          saved ||
+          ((title.media === "show" || title.media === "game") &&
+            (item?.runs.length ?? 0) > 1 &&
+            !form.selectedRunId &&
+            !form.newRun)
+        }
         onPress={save}
-        contentStyle={{ minHeight: 52 }}
       >
-        {saved ? "Saved on this device" : "Save log"}
-      </Button>
+        <LinearGradient colors={["#ffaf9c", "#ff806d", "#ff735f"]} style={sheet.primary}>
+          {busy && <ActivityIndicator color={colors.ink} />}
+          <Text variant="labelLarge" style={{ color: colors.ink }}>
+            {saved ? "Saved on this device" : "Save log"}
+          </Text>
+        </LinearGradient>
+      </MotionPressable>
     </View>
   );
 }
-type titleChoice = { value: string; label: string };
+type titleChoice = { value: Draft["kind"]; label: string };
+
+const sheet = StyleSheet.create({
+  hero: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    padding: 12,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#86588f",
+    borderTopColor: "#f3dfff88",
+  },
+  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-evenly" },
+  primary: {
+    flexDirection: "row",
+    gap: 8,
+    minHeight: 52,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#ff735f",
+    borderTopColor: "#ffcaba",
+  },
+});

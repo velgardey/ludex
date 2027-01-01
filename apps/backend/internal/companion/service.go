@@ -21,7 +21,6 @@ type Service struct {
 	db     *pgxpool.Pool
 	cfg    Config
 	store  serviceStore
-	budget *budgetStore
 	client *http.Client
 }
 
@@ -37,7 +36,7 @@ func New(db *pgxpool.Pool, cfg Config) http.Handler {
 	}
 	// Provider requests carry a custom API key. Never forward it on redirects.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	service := &Service{db: db, cfg: cfg, store: serviceStore{db: db}, budget: newBudgetStore(db, cfg.Limits), client: client}
+	service := &Service{db: db, cfg: cfg, store: serviceStore{db: db}, client: client}
 	router := chi.NewRouter()
 	router.Get("/state", service.state)
 	router.Get("/history", service.history)
@@ -75,6 +74,12 @@ func normalizeConfig(cfg Config) Config {
 	if cfg.Limits.MaxLibraryRecords <= 0 || cfg.Limits.MaxLibraryRecords > 100 {
 		cfg.Limits.MaxLibraryRecords = 30
 	}
+	if cfg.Limits.MaxContextTokens <= 0 {
+		cfg.Limits.MaxContextTokens = 4000
+	}
+	if cfg.Limits.MaxOutputTokens <= 0 {
+		cfg.Limits.MaxOutputTokens = 600
+	}
 	if cfg.Limits.MaxContextTokens > 32000 {
 		cfg.Limits.MaxContextTokens = 32000
 	}
@@ -98,13 +103,8 @@ func (s *Service) state(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "assistant-state-failed", "Could not load assistant history.", 0)
 		return
 	}
-	allowance, err := s.budget.allowance(r.Context(), userID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "assistant-allowance-failed", "Could not load assistant allowance.", 0)
-		return
-	}
-	status := s.stateStatus(allowance)
-	writeJSON(w, http.StatusOK, StateResponse{Status: status, Allowance: allowance, Messages: messages, CloudConsent: s.cloudAllowed(r.Context(), userID)})
+	status := s.stateStatus()
+	writeJSON(w, http.StatusOK, StateResponse{Status: status, Messages: messages, CloudConsent: s.cloudAllowed(r.Context(), userID)})
 }
 
 func (s *Service) history(w http.ResponseWriter, r *http.Request) {
@@ -163,12 +163,11 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if begin.replay {
-		allowance, _ := s.budget.allowance(r.Context(), userID)
 		status := "ready"
 		if begin.existingReply.Fallback {
 			status = "fallback"
 		}
-		writeJSON(w, http.StatusOK, SendResponse{Status: status, Message: *begin.existingUser, AssistantMessage: *begin.existingReply, Allowance: allowance})
+		writeJSON(w, http.StatusOK, SendResponse{Status: status, Message: *begin.existingUser, AssistantMessage: *begin.existingReply})
 		return
 	}
 	var (
@@ -182,7 +181,7 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 		assistantText, citations, proposals = s.episodeProposal(r.Context(), userID, match)
 		fallback, status = true, "fallback"
 	} else {
-		retrieved, err := s.retrieve(r.Context(), userID, request.RequestID, request.Text)
+		retrieved, err := s.retrieve(r.Context(), userID, request.Text)
 		if err != nil {
 			s.store.failRequest(r.Context(), begin.conversationID, request.RequestID, "context-unavailable")
 			writeError(w, http.StatusServiceUnavailable, "assistant-context-unavailable", "Could not load permitted assistant context.", 0)
@@ -197,11 +196,8 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 			assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
 			fallback, status = true, "fallback"
 		} else {
-			reply, callErr := s.callResponses(r.Context(), userID, request.RequestID, prompt, begin.priorMessages, request.Text)
-			if errors.Is(callErr, ErrAllowanceExhausted) {
-				assistantText, citations = fallbackReply(request.Text, retrieved.Docs)
-				fallback, status = true, "allowance-exhausted"
-			} else if callErr != nil {
+			reply, callErr := s.callResponses(r.Context(), prompt, begin.priorMessages, request.Text)
+			if callErr != nil {
 				s.store.failRequest(r.Context(), begin.conversationID, request.RequestID, "provider-failed")
 				writeError(w, http.StatusBadGateway, "assistant-provider-failed", "The cloud assistant could not complete this reply.", 0)
 				return
@@ -220,8 +216,7 @@ func (s *Service) message(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "assistant-save-failed", "Could not save the assistant reply.", 0)
 		return
 	}
-	allowance, _ := s.budget.allowance(r.Context(), userID)
-	writeJSON(w, http.StatusOK, SendResponse{Status: status, Message: begin.userMessage, AssistantMessage: persisted, Allowance: allowance})
+	writeJSON(w, http.StatusOK, SendResponse{Status: status, Message: begin.userMessage, AssistantMessage: persisted})
 }
 
 func (s *Service) confirmAction(w http.ResponseWriter, r *http.Request) {
@@ -304,21 +299,19 @@ func (s *Service) rejectAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": status, "message": "Action updated."})
 }
 
-func (s *Service) stateStatus(allowance *Allowance) string {
+func (s *Service) stateStatus() string {
 	if s.db == nil {
 		return "disabled"
 	}
 	if !s.responsesReady() {
 		return "unconfigured"
 	}
-	if allowance != nil && allowance.Remaining <= 0 {
-		return "allowance-exhausted"
-	}
+
 	return "ready"
 }
 
 func (s *Service) responsesReady() bool {
-	return s.cfg.AzureEnabled && s.cfg.AzureAPIKey != "" && s.cfg.AzureEndpoint != "" && s.cfg.AzureDeployment != "" && s.budget.responsesEnabled()
+	return s.cfg.AzureEnabled && s.cfg.AzureAPIKey != "" && s.cfg.AzureEndpoint != "" && s.cfg.AzureDeployment != ""
 }
 
 func (s *Service) resolveUser(w http.ResponseWriter, r *http.Request) (string, bool) {

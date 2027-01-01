@@ -9,7 +9,6 @@ test("save for later preserves an already completed journal", async ({
       email: `save-${Date.now()}@example.test`,
       password: "Testing-Journal-2026",
       displayName: "Rowan",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   const s = await r.json();

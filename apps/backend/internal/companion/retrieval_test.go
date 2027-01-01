@@ -24,7 +24,7 @@ func TestRetrieveRanksLibraryBeforeApplyingRecordLimit(t *testing.T) {
 		Limits:      Limits{MaxLibraryRecords: 2},
 	}}
 
-	result, err := service.retrieve(context.Background(), "user-1", "request-1", "Dune Part Two")
+	result, err := service.retrieve(context.Background(), "user-1", "Dune Part Two")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestRetrieveStopsAtBoundedCandidateCap(t *testing.T) {
 		Limits:      Limits{MaxLibraryRecords: 30},
 	}}
 
-	result, err := service.retrieve(context.Background(), "user-1", "request-1", "Rare Target")
+	result, err := service.retrieve(context.Background(), "user-1", "Rare Target")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestRetrieveHydratesEpisodesForMatchedLibraryShow(t *testing.T) {
 		Limits:  Limits{MaxLibraryRecords: 2},
 	}}
 
-	result, err := service.retrieve(context.Background(), "user-1", "request-1", "The Expanse episode two")
+	result, err := service.retrieve(context.Background(), "user-1", "The Expanse episode two")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestRetrieveDoesNotHydrateShowForGenericWatchedQuestion(t *testing.T) {
 		Limits:  Limits{MaxLibraryRecords: 2},
 	}}
 
-	if _, err := service.retrieve(context.Background(), "user-1", "request-1", "What have I watched?"); err != nil {
+	if _, err := service.retrieve(context.Background(), "user-1", "What have I watched?"); err != nil {
 		t.Fatal(err)
 	}
 	if provider.titleCalls != 0 {
@@ -133,7 +133,7 @@ func TestRetrieveBoundsEpisodeContextAndProposalAllowlistTogether(t *testing.T) 
 		Catalog: provider,
 		Limits:  Limits{MaxLibraryRecords: 2},
 	}}
-	result, err := service.retrieve(context.Background(), "user-1", "request-1", "The Expanse")
+	result, err := service.retrieve(context.Background(), "user-1", "The Expanse")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestEpisodeWatchedProposalRequiresCatalogEpisodeID(t *testing.T) {
 		Catalog: provider,
 		Limits:  Limits{MaxLibraryRecords: 2},
 	}}
-	result, err := service.retrieve(context.Background(), "user-1", "request-1", "The Expanse episode two")
+	result, err := service.retrieve(context.Background(), "user-1", "The Expanse episode two")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestEpisodeWatchedProposalRequiresCatalogEpisodeID(t *testing.T) {
 	}
 
 	provider.titleErr = errors.New("catalog unavailable")
-	withoutCatalog, err := service.retrieve(context.Background(), "user-1", "request-2", "The Expanse episode two")
+	withoutCatalog, err := service.retrieve(context.Background(), "user-1", "The Expanse episode two")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestJournalShortcutsFilterBeforeRankingAndSummarizeRuns(t *testing.T) {
 		{"Where did I leave off with Missing?", "", "couldn't find"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			result, err := service.retrieve(context.Background(), "user", "request", tc.query)
+			result, err := service.retrieve(context.Background(), "user", tc.query)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -8,15 +8,13 @@ async function fixture() {
   const repo = new SqliteRepository(":memory:");
   const service = new LudexService(repo);
   await service.initialize();
-  const auth = new AuthService(repo, { mode: "local", inviteCode: "invite" });
+  const auth = new AuthService(repo, { mode: "local" });
   const a = await auth.signup({
-    inviteCode: "invite",
     email: "a@example.test",
     password: "a-long-secret-password",
     displayName: "Alice",
   });
   const b = await auth.signup({
-    inviteCode: "invite",
     email: "b@example.test",
     password: "b-long-secret-password",
     displayName: "Bob",

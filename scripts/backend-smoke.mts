@@ -12,13 +12,11 @@ let baseUrl = `http://localhost:${app.port}/api`;
 const alice = new LudexClient({ baseUrl });
 const bob = new LudexClient({ baseUrl });
 const a = await alice.signup({
-  inviteCode: "LUDEX-LOCAL-BETA",
   email: "alice@example.test",
   password: "alice-long-secret-password",
   displayName: "Alice",
 });
 const b = await bob.signup({
-  inviteCode: "LUDEX-LOCAL-BETA",
   email: "bob@example.test",
   password: "bob-long-secret-password",
   displayName: "Bob",

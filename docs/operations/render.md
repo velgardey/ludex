@@ -30,7 +30,7 @@ If an existing service reports `Filename too long`, sync the Blueprint after upd
 
 4. Select **Deploy Blueprint**. Render creates one free Docker web service. On startup, Ludex applies migrations through the direct Neon connection. The API then starts with the pooled connection. The service starts again on each wake from idle. The migration command skips migrations it has already applied.
 5. Open the service and copy its HTTPS address. In Google Auth Platform, add that address to **Authorized JavaScript origins**. Add the same address followed by `/api/auth/google/callback` to **Authorized redirect URIs**. If the OAuth app is in testing, add your account as a test user. [Google Auth Platform](https://console.cloud.google.com/auth/clients)
-6. In Render, open **Environment** and copy the generated `LUDEX_LOCAL_INVITE`. Check `/api/health`, sign in with Google through **Join Ludex**, and save one journal entry. Reload and check that the entry is still in your library.
+6. Check `/api/health`, sign in with Google through **Join Ludex**, and save one journal entry. Reload and check that the entry is still in your library.
 
 The Blueprint gets the web origin, allowed origin and Google callback from Render's assigned address. If you use a custom domain, set `LUDEX_WEB_ORIGIN` to that origin, and register its Google callback. Set `LUDEX_CORS_ORIGINS` and `GOOGLE_REDIRECT_URI` if you want explicit values. Use **Environment** to update credentials after the first Blueprint sync. The default Render region is Oregon. To choose another region, set the service's `region` in the Blueprint before you create it. [Render Blueprint reference](https://render.com/docs/blueprint-spec)
 
@@ -66,7 +66,7 @@ For the first setup, both URLs can use the dedicated database owner. To restrict
 3. Use the **TMDB API Read Access Token** from [TMDB](https://www.themoviedb.org/settings/api) without the Bearer prefix. An IMDb login or token cannot replace it. Review provider attribution and usage terms before public launch.
 
    For extra ratings, add `OMDB_API_KEY` to the Render web service under **Environment**. Use an active [OMDb key](https://www.omdbapi.com/apikey.aspx). Save and deploy. Open a film to check the scores. OMDb does not supply every score for every title.
-4. Generate two separate persistent keys with `openssl rand -hex 32` twice, then an invite with `openssl rand -hex 16`. Save them in a password manager. Keep token encryption keys stable across releases.
+4. Generate two separate persistent keys with `openssl rand -hex 32` twice. Save them in a password manager. Keep token encryption keys stable across releases.
 
 ## 4. Deploy the web service
 
@@ -84,7 +84,7 @@ Choose **New → Web Service** and select the repository.
 | Pre-deploy command on paid plans | `/bin/sh -c 'LUDEX_ALLOW_MIGRATIONS=true /ludex migrate'` |
 | Region | Closest available region to your Neon project |
 
-In **Environment**, use [the environment template](render.env.example) and fill the values privately. Render does not inherit Codex settings. Set `DATABASE_URL` to the pooled URL. Set `DIRECT_URL` on the web service if using the pre-deploy command. Render supplies `PORT`. Keep migration opt-in scoped to the command and keep server credentials out of public environment variables. The migration command opts in for that process only. Use the Azure settings in step 6. Only invite holders can create Google accounts. Production disables the local password flow. An empty invite closes new registration.
+In **Environment**, use [the environment template](render.env.example) and fill the values privately. Render does not inherit Codex settings. Set `DATABASE_URL` to the pooled URL. Set `DIRECT_URL` on the web service if using the pre-deploy command. Render supplies `PORT`. Keep migration opt-in scoped to the command and keep server credentials out of public environment variables. The migration command opts in for that process only. Use the Azure settings in step 6. Users can create accounts with Google. Production disables the local password flow.
 
 ### Free Render tier or separately managed migrations
 
@@ -112,21 +112,14 @@ The Blueprint sets `LUDEX_EMBEDDED_WORKER=true`. On an existing service, add thi
 
 For scheduled work independent of web traffic, set `LUDEX_EMBEDDED_WORKER=false`. Create **New → Cron Job** from the same branch, Dockerfile, context and region. Use `*/5 * * * *` as the schedule and `/ludex work` as the Docker command. Give it the same DATABASE_URL and catalog credentials. Add the same token encryption key and Steam key if used. Leave out the web pre-deploy command and OAuth secrets. Each run processes up to 20 queued jobs and exits. Use **Trigger Run** after submitting a small test import, and confirm a worker pass in logs. Pending jobs can otherwise wait until the next scheduled run.
 
-## 6. Verify Azure and costs
+## 6. Verify Azure
 
 The Blueprint enables AI. On an **existing service**, add any missing private fields from the table in step 3 under **Environment**. Render only prompts for `sync: false` fields during initial creation. Check the [Blueprint documentation](https://render.com/docs/blueprint-spec). Confirm that both deployment names match your Foundry resource. A missing key or endpoint leaves cloud responses unavailable. To disable paid requests, set `LUDEX_AI_ENABLED` to `"false"` in the Blueprint.
 
-The defaults match [Microsoft Azure OpenAI pricing](https://azure.microsoft.com/en-us/pricing/details/azure-openai/) for East US Data Zone, standard processing. The account billing agreement, region and deployment type determine actual charges. Update the Blueprint rates if they differ.
-
-| Model | USD per million input tokens | USD per million output tokens |
-| --- | ---: | ---: |
-| GPT-6 Luna, short context | 0.11 | 0.55 |
-| text-embedding-3-large | 0.143 | — |
-
-Azure lists embeddings per 1,000 tokens. Multiply that price by 1,000 for Ludex. A request with 4,000 uncached input tokens and 600 output tokens costs about $0.00077 at these rates, before embeddings. These values support the app's budget estimates. Configure Azure billing alerts separately.
+Ludex does not track costs or cap spend. Set limits and billing alerts in Azure. Migration 009 deletes the old assistant cost tables. Back up your database before deployment.
 
 Sign in, enable cloud consent, and ask a question on a title. Check the server logs for `azureConfigured=true` and confirm the app returns a cloud response. The health endpoint alone cannot confirm Azure access.
 
-Verify the homepage, a hard refresh of /browse/, poster and trailer availability, regional listings, Google signup with the private invite, an 8.5 private log, reload, sign-out and sign-in, and a small import. Confirm the browser calls the same site's /api routes. Check rate limits under realistic traffic because the API currently counts TCP peers behind ingress. Before later schema changes take a database backup. A service rollback does not roll back Postgres.
+Verify the homepage, a hard refresh of /browse/, poster and trailer availability, regional listings, Google signup, an 8.5 private log, reload, sign-out and sign-in, and a small import. Confirm the browser calls the same site's /api routes. Check rate limits under realistic traffic because the API currently counts TCP peers behind ingress. Before later schema changes take a database backup. A service rollback does not roll back Postgres.
 
 [Render Docker](https://render.com/docs/docker) · [Pre-deploy commands](https://render.com/docs/deploys#pre-deploy-command) · [Cron jobs](https://render.com/docs/cronjobs) · [Neon connection setup](https://neon.com/docs/connect/connect-from-any-app)

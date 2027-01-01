@@ -31,7 +31,6 @@ export function AuthForm({
       email: string;
       password: string;
       displayName: string;
-      inviteCode: string;
     },
   ) => Promise<void>;
   busy: boolean;
@@ -42,8 +41,6 @@ export function AuthForm({
   const [config, setConfig] = useState<{googleEnabled: boolean; localEnabled: boolean} | null>();
   const [retry, setRetry] = useState(0);
   const art = useContext(ArtworkEnabled);
-  const [invite, setInvite] = useState<string>();
-  const inviteCode = invite ?? (config?.localEnabled ? "LUDEX-LOCAL-BETA" : "");
   const signup = mode === "signup";
   const api = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
   useEffect(() => {
@@ -74,11 +71,7 @@ export function AuthForm({
           : <>
           {config.googleEnabled && (
             <form className="form-stack" method="post" action={api + "/auth/google/start"}>
-              {signup && <label>Invite code
-                <input name="inviteCode" required placeholder="Beta invitation" autoComplete="off"
-                  value={inviteCode} onChange={e => setInvite(e.target.value)} />
-              </label>}
-              <button type="submit" disabled={busy || (signup && !inviteCode.trim())} className="button full">
+              <button type="submit" disabled={busy} className="button full">
                 <GoogleLogo size={21} weight="bold" aria-hidden />
                 {signup ? "Sign up with Google" : "Sign in with Google"}
               </button>
@@ -95,20 +88,15 @@ export function AuthForm({
                 await onSubmit(mode, {
                   email: String(f.get("email")).trim(), password: String(f.get("password")),
                   displayName: String(f.get("displayName") ?? "").trim(),
-                  inviteCode: signup ? inviteCode.trim() : "",
                 });
                 onClose();
               } catch (err) {
                 setError(err instanceof Error ? err.message : "Sign-in failed. Try again.");
               }
             }}>
-            {signup && <>
+            {signup && (
               <label>Your name<input name="displayName" required placeholder="Display name" autoComplete="nickname" /></label>
-              {!config.googleEnabled && <label>Invite code
-                <input name="inviteCode" required placeholder="Beta invitation" autoComplete="off"
-                  value={inviteCode} onChange={e => setInvite(e.target.value)} />
-              </label>}
-            </>}
+            )}
               <label>Email<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label>
               <div className="pass-password">
                 <label>Password<input key={mode} name="password" required type={visible ? "text" : "password"}
@@ -119,7 +107,7 @@ export function AuthForm({
                 </button>
               </div>
               {error && <p role="alert" className="form-error">{error}</p>}
-              <button className={config.googleEnabled ? "button secondary full" : "button full"} disabled={busy || (signup && !inviteCode.trim())}>
+              <button className={config.googleEnabled ? "button secondary full" : "button full"} disabled={busy}>
                 {busy ? "Opening your journal…" : signup ? "Create my journal" : "Sign in to Ludex"}<ArrowRight size={18}/>
               </button>
           </form>}

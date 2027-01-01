@@ -12,7 +12,7 @@ databases. Create `ludex_browser` once. Skip the first line when reusing it.
 createdb -h 127.0.0.1 -p 55432 ludex_browser
 export LUDEX_BROWSER_DATABASE_URL='postgresql://127.0.0.1:55432/ludex_browser?sslmode=disable'
 export DATABASE_URL="$LUDEX_BROWSER_DATABASE_URL" DIRECT_URL="$LUDEX_BROWSER_DATABASE_URL"
-export LUDEX_LOCAL_INVITE=LUDEX-LOCAL-BETA LUDEX_WEB_ORIGIN=http://localhost:3000
+export LUDEX_WEB_ORIGIN=http://localhost:3000
 unset TMDB_API_KEY TMDB_READ_ACCESS_TOKEN TWITCH_CLIENT_ID TWITCH_CLIENT_SECRET LUDEX_AI_ENABLED
 (cd apps/backend && go run ./cmd/ludex migrate)
 node --input-type=module -e 'import { catalog } from "./apps/api/src/catalog/seed.ts"; console.log(JSON.stringify(catalog))' |
@@ -37,7 +37,7 @@ Adjust the Chromium path for your installation.
 
 ```sh
 mkdir -p .local
-LUDEX_SMOKE_API=http://localhost:4000/api LUDEX_SMOKE_INVITE=LUDEX-LOCAL-BETA \
+LUDEX_SMOKE_API=http://localhost:4000/api \
   node scripts/go-product-smoke.mts &&
 PLAYWRIGHT_BASE_URL=http://localhost:3000 \
   PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium \
@@ -46,5 +46,4 @@ PLAYWRIGHT_BASE_URL=http://localhost:3000 \
 
 The smoke script creates two accounts and saves a private session for the
 Go product test. Keep the ignored session file and Playwright traces local.
-Repeated runs add accounts. Use a fresh disposable database when approaching
-the local limit of 100 accounts.
+Repeated runs add accounts. Use a fresh disposable database for an isolated test run.

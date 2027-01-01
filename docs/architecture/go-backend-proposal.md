@@ -17,7 +17,7 @@ flowchart LR
   Android[Android app: local cache and command outbox] --> API[Go JSON API]
   Web[Static companion website] --> API
   Extension[Chrome / Edge capture] --> API
-  API --> DB[(PostgreSQL: product data, jobs, outbox, budgets)]
+  API --> DB[(PostgreSQL: product data, jobs, outbox)]
   Scheduler[Independent Azure job schedule] --> Worker[Go worker: same image, separate command]
   Worker --> DB
   API --> Catalog[TMDB / IGDB]
@@ -45,13 +45,13 @@ Target module vocabulary (the current implementation groups identity/library/soc
 apps/backend/
   cmd/ludex/              # serve, work commands
   internal/
-    identity/            # Google, sessions, invites, device pairing
+    identity/            # Google, sessions, device pairing
     catalog/             # title identity, metadata, availability provenance
     library/             # progress commands, runs, corrections
     social/              # follows, friends, blocks, feed, discussions
     showcase/            # profile shelves, collections
     connections/         # provider accounts, observations, imports
-    assistant/           # retrieval, proposals, memory, budget ledger
+    assistant/           # retrieval, proposals, memory
     plans/               # shared shortlist, RSVP, scoped conversation
     notifications/       # inbox, FCM, digest preferences
     platform/            # config, database, HTTP, jobs, telemetry
@@ -70,7 +70,7 @@ Suggested table groups:
 
 | Module | Main records |
 | --- | --- |
-| Identity | users, provider identities keyed by issuer/subject, sessions, invites, devices |
+| Identity | users, provider identities keyed by issuer/subject, sessions, devices |
 | Catalog | titles, provider IDs, releases/platforms, episodes, achievement definitions, metadata cache |
 | Library | library entries, runs, sessions, episode progress, achievements, milestones, progress events, command receipts |
 | Social | follows, friendships, circles/members, blocks/mutes, activities, reviews, reactions, discussions/replies, reports |
@@ -114,7 +114,7 @@ Use `/api/v1` for the new API with opaque IDs, UTC timestamps plus explicit part
 | Showcase | `GET /users/{id}/showcase`, versioned showcase/shelf editing, collections |
 | Connections | list capabilities/status, connect/disconnect, sharing policy, refresh enqueue, observation upload/review |
 | Imports | upload/preview, paginated matching review, commit, job status, batch undo |
-| Assistant | create message/stream answer, inspect memory, action proposal list/confirm/reject, allowance status |
+| Assistant | create message/stream answer, inspect memory, action proposal list/confirm/reject |
 | Plans | create plan, shortlist/RSVP/time updates, scope-specific discussions |
 | Notifications | inbox/read state, preferences, device push registration |
 | Account/operations | export request/status, deletion, moderation/report handling; private operational diagnostics |
@@ -129,7 +129,7 @@ During porting, temporary compatibility routes may retain current `/api/...` con
 
 ## Identity, privacy and AI
 
-Use direct Google identity, followed by Ludex-owned sessions. Native and confidential Web OAuth flows must be finalized separately, with audience/issuer/expiry and nonce/state/PKCE validation as applicable. Key identity by Google's subject plus issuer rather than display name/email. Invitations and moderator bootstrap are checked server-side. Browser sessions use secure HttpOnly cookies with appropriate CSRF protection; Android uses securely stored, scoped short-lived access/session credentials and revocable rotating refresh credentials. Extension pairing uses short-lived one-time codes and scoped sessions; provider secrets never reach clients.
+Use direct Google identity, followed by Ludex-owned sessions. Native and confidential Web OAuth flows must be finalized separately, with audience/issuer/expiry and nonce/state/PKCE validation as applicable. Key identity by Google's subject plus issuer rather than display name/email. The server controls moderator access. Browser sessions use secure HttpOnly cookies with appropriate CSRF protection; Android uses securely stored, scoped short-lived access/session credentials and revocable rotating refresh credentials. Extension pairing uses short-lived one-time codes and scoped sessions; provider secrets never reach clients.
 
 Authorization applies on every read/write and every derived channel: feed, showcase, notifications, exports, search and assistant context. Spoiler scopes are checked from permitted actual progress, and blocks override follow/friend visibility. A hidden item must not leak through counters, search snippets or model citations. Background work rechecks permissions after policy changes. Cache invalidation includes a policy revision. Use a dedicated restricted database role rather than the supplied privileged owner login in deployed runtime; migration role stays separate. No public Supabase data API is exposed just because the database is hosted there.
 
@@ -137,7 +137,7 @@ The assistant runs fast structured search first and uses embeddings for permitte
 
 `gpt-6-luna` explains results and proposes typed actions; it gets no arbitrary SQL or privileged provider credentials. Each write is a stored proposal with validated payload, actor, expiry, target version and visible preview. Confirmations are bound to the stored proposal ID, exact payload hash, actor and expiry. Consume them atomically with the command receipt; a repeated confirmation returns its saved result and cannot execute twice. Confirming rechecks permissions/version and executes through the normal command module; even memory changes/publication need confirmation in beta. Model text and imported content are untrusted data.
 
-Reserve a bounded maximum billable call cost atomically in PostgreSQL before cloud calls, including chat reasoning/output tokens, embeddings and any follow-up calls. Finalize using returned usage; failed/time-out calls can still be billed, so do not immediately refund unknown outcomes. Per-user allowance plus a shared cap, output/context limits, concurrency control, request deduplication and a manual/text-search fallback come before cloud AI enablement. One displayed answer may contain several calls; every call is metered. Exact prices/usage reporting remain to be verified.
+Azure handles billing. Ludex limits input length, output tokens and request frequency.
 
 ## Latency, hosting and recovery
 
@@ -162,6 +162,6 @@ The US$10 target is a quote-and-measure gate. Container Apps consumption, job st
 3. Port core library/progress and cinematic feed/showcase endpoints; prove parity, privacy, correction/retry behavior and two-account persistence before switching clients.
 4. Integrate TMDB/IGDB, importer previews, Steam, extension capture and optional RA through durable observations/jobs.
 5. Add constrained AI retrieval/confirmations/budget enforcement, shared plans and FCM; validate real provider/device behavior.
-6. Quote deployment, run concurrency/cold-start/job failure tests, restore/delete drills, then deploy the invited beta.
+6. Quote deployment, run concurrency/cold-start/job failure tests, restore/delete drills, then deploy the beta.
 
 This proposal keeps the prior credential templates useful, but the `Prisma` description remains the previous TypeScript plan until the user approves the Go change. The populated server env file stays in its current ignored location. No backend code, dependency installation, production deployment or database migration is part of this design task.

@@ -1,19 +1,22 @@
-# Requires an installed release-like APK and disposable API test accounts.
+# Requires an installed development APK using an API with local auth.
 # Run with: maestro test -e EMAIL=... -e PASSWORD=... foundation.yaml
 appId: com.ludex.app
 ---
 - launchApp:
     clearState: true
-- tapOn: "Sign in / join"
+- tapOn: "Sign in"
 - tapOn: "Email"
 - inputText: "${EMAIL}"
 - tapOn: "Password"
 - inputText: "${PASSWORD}"
-- tapOn: "Sign in"
-- tapOn: "Library"
-- assertVisible: "What you return to."
-- tapOn: "Log"
-- assertVisible: "What stayed with you?"
+- tapOn: "Sign in locally"
+- assertVisible: "Watchlist"
+- tapOn: "Show covers"
+- tapOn: "Show list"
+- tapOn: "Log a film, show or game"
+- assertVisible: "Find a film, show or game"
+- assertVisible: "Log by chatting with Luna"
+- back
 - tapOn: "Profile"
 - assertVisible: "Preview as a public viewer"
 # Airplane-mode / force-stop / reconnect and two-account policy flows

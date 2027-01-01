@@ -20,10 +20,8 @@ for (const localEnabled of [false, true]) {
     };
     expect((await submit("Sign in with Google")).has("inviteCode")).toBe(false);
     await dialog.getByRole("button", { name: "Sign up", exact: true }).click();
-    await dialog.getByLabel("Invite code").fill("");
-    await expect(dialog.getByRole("button", { name: "Sign up with Google" })).toBeDisabled();
-    await dialog.getByLabel("Invite code").fill("test-invite");
-    expect((await submit("Sign up with Google")).get("inviteCode")).toBe("test-invite");
+    await expect(dialog.getByLabel("Invite code")).toHaveCount(0);
+    expect((await submit("Sign up with Google")).has("inviteCode")).toBe(false);
     await expect(dialog.getByLabel("Email")).toHaveCount(localEnabled ? 1 : 0);
   });
 }

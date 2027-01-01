@@ -29,12 +29,6 @@
   flex: 1 1 170px;
 }
 
-.allowance {
-  flex: 0 0 auto;
-  color: #dfcbe8;
-  text-align: right;
-}
-
 .refreshButton {
   display: inline-flex;
   flex: 0 0 auto;

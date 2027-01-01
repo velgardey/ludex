@@ -1,18 +1,33 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { Alert, ScrollView, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { Button, Text } from "react-native-paper";
 import type { Showcase } from "@ludex/domain";
+import type { ViewerStatus } from "@ludex/client";
 import { useLudex } from "../state";
 import { ProfileView } from "../features/profile/ProfileView";
+import { useSharedTitles } from "../features/profile/useSharedTitles";
 import { styles } from "../ui";
+
 export default function Profile() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { client, catalog, session, preview, setNotice } = useLudex();
+  const { session } = useLudex();
+  return <Member key={JSON.stringify([id, session?.user.id])} id={id} />;
+}
+
+function Member({ id }: { id: string }) {
+  const { client, session, preview, setNotice, refresh } = useLudex();
   const [profile, setProfile] = useState<Showcase | null>(null);
   const [name, setName] = useState("Showcase");
-  const [following, setFollowing] = useState(false);
+  const [status, setStatus] = useState<ViewerStatus>();
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const titles = useSharedTitles([
+    ...(profile?.featuredTitleId ? [profile.featuredTitleId] : []),
+    ...(profile?.shelves.flatMap((s) => s.itemIds) ?? []),
+  ]);
   useEffect(() => {
+    let active = true;
     if (preview) {
       setProfile(preview.showcase);
       setName(
@@ -21,96 +36,142 @@ export default function Profile() {
       );
       return;
     }
-    client
-      .socialStatus(id)
-      .then((s) => setFollowing(s.following))
-      .catch((e) => setNotice(String(e)));
+    const fail = () => {
+      if (active) setNotice("Could not load this profile. Reopen it to retry.");
+    };
     client
       .readShowcase(id)
-      .then(setProfile)
-      .catch((e) => setNotice(String(e)));
-    client
-      .discoverUsers()
-      .then((users) =>
-        setName(users.find((u) => u.id === id)?.displayName ?? "Showcase"),
-      );
-  }, [id]);
+      .then((value) => {
+        if (active) setProfile(value);
+      })
+      .catch(fail);
+    if (session) {
+      client
+        .socialStatus(id)
+        .then((value) => {
+          if (active) setStatus(value);
+        })
+        .catch(fail);
+      client
+        .discoverUsers()
+        .then((users) => {
+          if (active)
+            setName(users.find((u) => u.id === id)?.displayName ?? "Showcase");
+        })
+        .catch(fail);
+    }
+    return () => {
+      active = false;
+    };
+  }, [client, id, session, preview, setNotice, revision]);
+  const friend = status?.friendship as
+    { status?: string; requestedBy?: string } | undefined;
+  const incoming = friend?.status === "pending" && friend.requestedBy === id;
+  const action =
+    friend?.status === "accepted"
+      ? "remove"
+      : incoming
+        ? "accept"
+        : friend?.status === "pending"
+          ? "remove"
+          : "request";
+  async function update(task: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await task();
+      setProfile(null);
+      setStatus(undefined);
+      setRevision((r) => r + 1);
+      await refresh(true);
+    } catch {
+      setNotice("Could not update this connection. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <ScrollView contentContainerStyle={[styles.content, { paddingTop: 24 }]}>
-      <ProfileView showcase={profile} catalog={catalog} name={name} />
-      {session && !preview && id !== session.user.id ? (
-        <>
-          <Button
-            mode="contained"
-            style={{ marginVertical: 24 }}
-            onPress={async () => {
-              try {
-                await client.follow(id, !following);
-                setFollowing(!following);
-              } catch (e) {
-                setNotice(String(e));
+    <ScrollView contentContainerStyle={[styles.content, { paddingTop: 12 }]}>
+      <ProfileView
+        showcase={profile}
+        catalog={[...titles.values()]}
+        name={name}
+      />
+      {session && !preview && id !== session.user.id && status && (
+        <View style={styles.glass}>
+          <Text style={styles.metadata}>
+            {status.followers} followers · {status.followingCount} following
+          </Text>
+          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+            <Button
+              mode="contained"
+              disabled={busy}
+              onPress={() => update(() => client.follow(id, !status.following))}
+            >
+              {status.following ? "Unfollow" : "Follow"}
+            </Button>
+            <Button
+              mode="outlined"
+              disabled={busy}
+              onPress={() => update(() => client.setFriendship(id, action))}
+            >
+              {action === "request"
+                ? "Add friend"
+                : incoming
+                  ? "Accept request"
+                  : friend?.status === "accepted"
+                    ? "Remove friend"
+                    : "Cancel request"}
+            </Button>
+            {incoming && (
+              <Button
+                disabled={busy}
+                onPress={() => update(() => client.setFriendship(id, "remove"))}
+              >
+                Decline
+              </Button>
+            )}
+          </View>
+          <View style={styles.row}>
+            <Button
+              compact
+              onPress={() =>
+                client
+                  .reportContent({ targetId: id, reason: "other" })
+                  .then(() => setNotice("Report sent for review"))
+                  .catch(() => setNotice("Could not send the report."))
               }
-            }}
-          >
-            {following ? "Unfollow" : "Follow"}
-          </Button>
-          <Button
-            onPress={() =>
-              client
-                .setFriendship(id, "request")
-                .then(() => setNotice("Friend request sent"))
-                .catch((e) => setNotice(String(e)))
-            }
-          >
-            Request friendship
-          </Button>
-          <Button
-            onPress={() =>
-              client
-                .setFriendship(id, "accept")
-                .then(() => setNotice("Friendship accepted"))
-                .catch((e) => setNotice(String(e)))
-            }
-          >
-            Accept incoming friendship request
-          </Button>
-          <Button
-            onPress={() =>
-              client
-                .setFriendship(id, "remove")
-                .then(() => setNotice("Friendship removed"))
-                .catch((e) => setNotice(String(e)))
-            }
-          >
-            Remove friendship
-          </Button>
-          <Button
-            onPress={() =>
-              client
-                .blockUser(id)
-                .then(() =>
-                  setNotice("Blocked. Access is removed in both directions."),
+            >
+              Report profile
+            </Button>
+            <Button
+              compact
+              onPress={() =>
+                Alert.alert(
+                  "Block this person?",
+                  "You will no longer see each other’s activity.",
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Block",
+                      style: "destructive",
+                      onPress: async () => {
+                        try {
+                          await client.blockUser(id);
+                          await refresh(true);
+                          router.back();
+                        } catch {
+                          setNotice("Could not block this person.");
+                        }
+                      },
+                    },
+                  ],
                 )
-                .catch((e) => setNotice(String(e)))
-            }
-          >
-            Block user
-          </Button>
-          <Button
-            onPress={() =>
-              client
-                .reportContent({ targetId: id, reason: "other" })
-                .then(() => setNotice("Report sent for review"))
-                .catch((e) => setNotice(String(e)))
-            }
-          >
-            Report profile
-          </Button>
-        </>
-      ) : (
-        <Text style={styles.metadata}>
-          Sample profiles show how a public showcase works.
-        </Text>
+              }
+            >
+              Block
+            </Button>
+          </View>
+        </View>
       )}
     </ScrollView>
   );

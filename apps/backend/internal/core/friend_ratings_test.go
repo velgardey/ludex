@@ -8,7 +8,7 @@ import (
 
 func TestFriendRatingsOnlyLatestVisiblePerFriend(t *testing.T) {
 	pool := testDatabaseWithMaxConnections(t, 1)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	seedTitle(t, pool, "film", "movie")
 	alice := signup(t, app, "alice@example.com", "Alice")
 	bob := signup(t, app, "bob@example.com", "Bob")

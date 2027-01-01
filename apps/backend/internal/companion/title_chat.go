@@ -1,10 +1,12 @@
 package companion
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -100,18 +102,56 @@ func (s *Service) titleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "assistant-context-too-long", "Please shorten your message.", 0)
 		return
 	}
-	text, err := s.sendResponses(ctx, user, titleRequestPrefix+q.RequestID, input, nil)
-	text = cleanString(text)
-	switch {
-	case errors.Is(err, ErrAllowanceExhausted):
-		writeError(w, 429, "allowance-exhausted", "Your cloud chat allowance has been reached.", 0)
-	case errors.Is(err, ErrRequestInProgress), errors.Is(err, ErrRateLimited):
-		s.writeBeginError(w, err)
-	case errors.Is(err, ErrBudgetDuplicate):
+	id, err := s.beginTitleChat(ctx, user, titleRequestPrefix+q.RequestID)
+	if errors.Is(err, errDuplicateTitle) {
 		writeError(w, 409, "duplicate-request", "This message has already been submitted.", 0)
-	case err != nil || text == "" || len(text) > 12000:
-		writeError(w, 502, "assistant-provider-failed", "Luna could not complete this reply.", 0)
-	default:
-		writeJSON(w, 200, map[string]string{"text": text})
+		return
 	}
+	if err != nil {
+		s.writeBeginError(w, err)
+		return
+	}
+	text, err := s.sendResponses(ctx, input, nil)
+	text = cleanString(text)
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	status := "completed"
+	if err != nil || text == "" || len(text) > 12000 {
+		status = "failed"
+	}
+	_, _ = s.db.Exec(finish, "UPDATE assistant_requests SET status=$2, completed_at=now() WHERE id=$1", id, status)
+	if status == "failed" {
+		writeError(w, 502, "assistant-provider-failed", "Luna could not complete this reply.", 0)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"text": text})
+}
+
+var errDuplicateTitle = errors.New("duplicate title chat request")
+
+func (s *Service) beginTitleChat(ctx context.Context, user, request string) (string, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	conversation, err := lockConversation(ctx, tx, user)
+	if err != nil {
+		return "", err
+	}
+	if err = checkRequestLimits(ctx, tx, conversation, s.cfg.Limits); err != nil {
+		return "", err
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM assistant_requests WHERE conversation_id=$1 AND user_message_id IS NULL AND created_at < now() - interval '1 day'`, conversation); err != nil {
+		return "", err
+	}
+	id := uuid.NewString()
+	tag, err := tx.Exec(ctx, `INSERT INTO assistant_requests(id,conversation_id,request_id,status) VALUES($1,$2,$3,'pending') ON CONFLICT DO NOTHING`, id, conversation, request)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", errDuplicateTitle
+	}
+	return id, tx.Commit(ctx)
 }

@@ -40,7 +40,6 @@ jobs:
       - name: Check exported site against the Go API
         env:
           LUDEX_BROWSER_DATABASE_URL: postgresql://postgres:ci-local-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/ludex_browser?sslmode=disable
-          LUDEX_LOCAL_INVITE: LUDEX-LOCAL-BETA
           LUDEX_WEB_ORIGIN: http://localhost:3001
           LUDEX_CORS_ORIGINS: http://localhost:3001
           LUDEX_ENV: development
@@ -61,7 +60,7 @@ jobs:
           curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:4000/api/health
           curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:3001/ -o /dev/null
           mkdir -p .local
-          LUDEX_SMOKE_INVITE="$LUDEX_LOCAL_INVITE" node scripts/go-product-smoke.mts
+          node scripts/go-product-smoke.mts
           PLAYWRIGHT_BASE_URL="$LUDEX_WEB_ORIGIN" LUDEX_GO_SMOKE_SESSION=.local/go-smoke-session.json pnpm exec playwright test
 
   backend:

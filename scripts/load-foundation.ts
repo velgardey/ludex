@@ -39,15 +39,12 @@ async function main() {
   const repo = new SqliteRepository(dbPath);
   const auth = new AuthService(repo, {
     mode: "local",
-    inviteCode: "load-only",
-    maxAccounts: 100,
   });
   const sessions: Session[] = [];
   const seedStarted = performance.now();
   for (let i = 0; i < users; i++)
     sessions.push(
       await auth.signup({
-        inviteCode: "load-only",
         email: `load-${i}@example.test`,
         password: "disposable-load-password",
         displayName: `Load user ${String(i).padStart(3, "0")}`,

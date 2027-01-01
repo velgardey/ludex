@@ -25,7 +25,7 @@ import (
 func TestApplyLibraryUsesTheVersionedLibraryEditPath(t *testing.T) {
 	pool := testDatabase(t)
 	seedTitle(t, pool, "show:imported", "show")
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	session := signup(t, app, "library-bridge@example.test", "Library Bridge")
 	user := userID(t, app, session.Token)
 	raw := json.RawMessage(`{"commandId":"import:1","titleId":"show:imported","baseVersion":0,"patch":{"state":"active","rating":8,"note":"imported note"}}`)
@@ -55,7 +55,7 @@ func TestApplyLibraryUsesTheVersionedLibraryEditPath(t *testing.T) {
 
 func TestAccountExportIsOwnerScopedAndOmitsConnectionCredentials(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	alice := signup(t, app, "export-alice@example.test", "Export Alice")
 	bob := signup(t, app, "export-bob@example.test", "Export Bob")
 	aliceID := userID(t, app, alice.Token)
@@ -120,7 +120,7 @@ func TestAccountExportIsOwnerScopedAndOmitsConnectionCredentials(t *testing.T) {
 
 func TestAccountDeletionRemovesCoreCompanionAndConnectionDataImmediately(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	alice := signup(t, app, "delete-alice@example.test", "Delete Alice")
 	aliceID := userID(t, app, alice.Token)
 	conversationID := "10000000-0000-4000-8000-000000000001"
@@ -131,8 +131,6 @@ func TestAccountDeletionRemovesCoreCompanionAndConnectionDataImmediately(t *test
 	}{
 		{`INSERT INTO assistant_conversations(id,user_id) VALUES($1,$2)`, []any{conversationID, aliceID}},
 		{`INSERT INTO assistant_messages(id,conversation_id,request_id,role,body) VALUES('10000000-0000-4000-8000-000000000002',$1,'req','user','private message')`, []any{conversationID}},
-		{`INSERT INTO assistant_budget_windows(scope_key,window_start,reserved_micros,spent_micros) VALUES('user:'||$1,current_date,10,4)`, []any{aliceID}},
-		{`INSERT INTO assistant_monthly_usage(scope_key,month_start,reserved_micros,spent_micros,response_count) VALUES('user:'||$1,date_trunc('month',current_date)::date,10,4,1)`, []any{aliceID}},
 		{`INSERT INTO connector_accounts(id,user_id,source,provider_user,sealed_credential) VALUES('connector:delete',$1,'steam','steam-user',decode('0102','hex'))`, []any{aliceID}},
 		{`INSERT INTO connector_observations(id,user_id,source,provider_record,payload) VALUES('observation:delete',$1,'steam','record','{}')`, []any{aliceID}},
 		{`INSERT INTO import_batches(id,user_id,source,rows) VALUES('batch:delete',$1,'csv','[]')`, []any{aliceID}},
@@ -163,17 +161,15 @@ func TestAccountDeletionRemovesCoreCompanionAndConnectionDataImmediately(t *test
 		t.Fatalf("deleted bearer session remained valid: status=%d body=%s", me.Code, me.Body.String())
 	}
 	ownerColumn := map[string]string{
-		"users": "id", "sessions": "user_id", "assistant_conversations": "user_id", "assistant_budget_windows": "scope_key",
-		"assistant_monthly_usage": "scope_key", "connector_accounts": "user_id", "connector_observations": "user_id", "import_batches": "user_id",
+		"users": "id", "sessions": "user_id", "assistant_conversations": "user_id",
+		"connector_accounts": "user_id", "connector_observations": "user_id", "import_batches": "user_id",
 		"work_jobs": "user_id", "shared_plans": "owner_id", "plan_members": "user_id", "plan_messages": "user_id",
 		"notification_inbox": "user_id", "reports": "reporter_id", "moderation_audit": "moderator_id",
 	}
 	for table, column := range ownerColumn {
 		var count int
 		value := aliceID
-		if column == "scope_key" {
-			value = "user:" + aliceID
-		}
+
 		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM `+table+` WHERE `+column+`::text=$1`, value).Scan(&count); err != nil || count != 0 {
 			t.Errorf("deletion retained rows in %s: count=%d err=%v", table, count, err)
 		}
@@ -196,12 +192,12 @@ func TestNativeBrowserGoogleFlowBindsHandoffAndConsumesOnlyAfterVerifierMatches(
 	}
 	transport := &testGoogleTransport{key: key, audience: "google-client", nonce: new(string)}
 	app := New(pool, Config{
-		Env: "development", InviteCode: "invite", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret",
+		Env: "development", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret",
 		RedirectURI: "https://api.ludex.test/api/auth/google/callback", HTTPClient: &http.Client{Transport: transport},
 	})
 	appVerifier := strings.Repeat("v", 43)
 	clientChallenge := s256ChallengeForTest(appVerifier)
-	started := callJSON(t, app, http.MethodPost, "/api/auth/google/native/start", map[string]string{"inviteCode": "invite", "codeChallenge": clientChallenge, "redirectUri": "https://attacker.invalid"}, "")
+	started := callJSON(t, app, http.MethodPost, "/api/auth/google/native/start", map[string]string{"codeChallenge": clientChallenge, "redirectUri": "https://attacker.invalid"}, "")
 	if started.Code != http.StatusOK {
 		t.Fatalf("native-browser start status = %d; body=%s", started.Code, started.Body.String())
 	}
@@ -271,11 +267,11 @@ func TestNativeBrowserGoogleFlowBindsHandoffAndConsumesOnlyAfterVerifierMatches(
 
 func TestNativeBrowserGoogleStartAndExchangeAreRateLimited(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret", RedirectURI: "https://api.ludex.test/api/auth/google/callback"})
+	app := New(pool, Config{Env: "development", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret", RedirectURI: "https://api.ludex.test/api/auth/google/callback"})
 	challenge := s256ChallengeForTest(strings.Repeat("v", 43))
 	var last *httptest.ResponseRecorder
 	for i := 0; i < 13; i++ {
-		last = callJSON(t, app, http.MethodPost, "/api/auth/google/native/start", map[string]string{"inviteCode": "invite", "codeChallenge": challenge}, "")
+		last = callJSON(t, app, http.MethodPost, "/api/auth/google/native/start", map[string]string{"codeChallenge": challenge}, "")
 	}
 	if last.Code != http.StatusTooManyRequests {
 		t.Fatalf("native start limit status = %d, want 429; body=%s", last.Code, last.Body.String())
@@ -290,8 +286,8 @@ func TestNativeBrowserGoogleStartAndExchangeAreRateLimited(t *testing.T) {
 
 func TestGoogleWebCallbackStillRequiresItsStateCookie(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret", RedirectURI: "https://api.ludex.test/api/auth/google/callback"})
-	start := httptest.NewRequest(http.MethodPost, "/api/auth/google/start", strings.NewReader(url.Values{"inviteCode": {"invite"}}.Encode()))
+	app := New(pool, Config{Env: "development", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret", RedirectURI: "https://api.ludex.test/api/auth/google/callback"})
+	start := httptest.NewRequest(http.MethodPost, "/api/auth/google/start", nil)
 	start.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	started := httptest.NewRecorder()
 	app.ServeHTTP(started, start)
@@ -316,7 +312,7 @@ func TestGoogleWebCallbackStillRequiresItsStateCookie(t *testing.T) {
 
 func TestNativeBrowserHandoffExpires(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret", RedirectURI: "https://api.ludex.test/api/auth/google/callback"})
+	app := New(pool, Config{Env: "development", GoogleWebClientID: "google-client", GoogleWebClientSecret: "google-secret", RedirectURI: "https://api.ludex.test/api/auth/google/callback"})
 	code := strings.Repeat("h", 43)
 	user := signup(t, app, "expired-handoff@example.test", "Expired Handoff")
 	userID := userID(t, app, user.Token)
