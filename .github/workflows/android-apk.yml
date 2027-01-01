@@ -11,6 +11,8 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.package.outputs.name }}
     env:
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
@@ -85,9 +87,11 @@ jobs:
           unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/ludex.bundle"
           grep -aFq -- "$EXPO_PUBLIC_API_URL" "$RUNNER_TEMP/ludex.bundle"
           sha256sum "$apk" | tee "$apk.sha256"
+      - id: package
+        run: echo "name=Ludex-Android-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: Ludex-Android-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ${{ steps.package.outputs.name }}
           path: |
             Ludex-*.apk
             Ludex-*.apk.sha256
@@ -95,9 +99,33 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  launch:
+    needs: apk
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.apk.outputs.artifact }}
+      - name: Install and launch the signed APK on Android 15
+        run: |
+          sha256sum --check Ludex-*.apk.sha256
+          bash scripts/android-launch.sh "Ludex-${GITHUB_SHA:0:8}.apk"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-launch-${{ github.run_number }}-${{ github.run_attempt }}
+          path: library.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: apk
+    needs: [apk, launch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -107,7 +135,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Ludex-Android-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ${{ needs.apk.outputs.artifact }}
       - name: Publish rolling Android prerelease
         env:
           GH_TOKEN: ${{ github.token }}
