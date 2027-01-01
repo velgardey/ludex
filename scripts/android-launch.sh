@@ -5,9 +5,19 @@ apk=$1
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 image='system-images;android-35;default;x86_64'
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 sudo chown "$(id -u)" /dev/kvm
 "$tools/sdkmanager" emulator platform-tools "$image"
 echo no | "$tools/avdmanager" create avd --force -n ludex -k "$image" -d pixel_6
+# Some SDK tools follow XDG paths even when the emulator uses ~/.android.
+if [[ ! -f "$ANDROID_AVD_HOME/ludex.ini" ]]; then
+  ini=$(find "$HOME" -name ludex.ini -print -quit)
+  test -n "$ini"
+  export ANDROID_AVD_HOME="${ini%/*}"
+fi
+emulator -list-avds | grep -Fx ludex
 emulator -avd ludex -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
@@ -17,8 +27,9 @@ for _ in {1..120}; do
   sleep 2
 done
 adb shell getprop sys.boot_completed | grep -q 1
+adb shell wm dismiss-keyguard
 adb shell input keyevent 82
-adb install "$apk"
+adb install -t "$apk"
 adb shell am start -W -n com.ludex.app/.MainActivity
 for _ in {1..15}; do
   sleep 2
