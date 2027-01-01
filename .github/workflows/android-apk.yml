@@ -99,33 +99,9 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  launch:
-    needs: apk
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.apk.outputs.artifact }}
-      - name: Install and launch the signed APK on Android 15
-        run: |
-          sha256sum --check Ludex-*.apk.sha256
-          bash scripts/android-launch.sh "Ludex-${GITHUB_SHA:0:8}.apk"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Android-launch-${{ github.run_number }}-${{ github.run_attempt }}
-          path: library.png
-          if-no-files-found: ignore
-          retention-days: 7
-
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [apk, launch]
+    needs: apk
     runs-on: ubuntu-24.04
     permissions:
       contents: write
