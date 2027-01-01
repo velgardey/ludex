@@ -1,17 +1,26 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import { randomUUID } from "expo-crypto";
 import * as Linking from "expo-linking";
-import { Button, Text, Checkbox, Chip, Menu, TextInput } from "react-native-paper";
+import {
+  ActivityIndicator,
+  Button,
+  Text,
+  Checkbox,
+  Chip,
+  Menu,
+  TextInput,
+} from "react-native-paper";
 import { genreId, ratingLabel, type CatalogHit } from "@ludex/domain";
 import { FriendRatings } from "../FriendRatings";
 import { TitleChat } from "../features/TitleChat";
 import { GameAchievements } from "../features/GameAchievements";
 import { timerMinutes } from "../features/log/timer";
 import { useLudex } from "../state";
-import { Art, Cover, Heading, styles } from "../ui";
-import { colors } from "../theme";
+import { Art, Cover, Empty, MotionPressable, styles } from "../ui";
+import { colors, font } from "../theme";
 export default function Title() {
   const { id } = useLocalSearchParams<{ id: string }>();
   return <TitleDetail key={id} id={id} />;
@@ -31,6 +40,9 @@ function TitleDetail({ id }: { id: string }) {
   const [title, setTitle] = useState<CatalogHit | undefined>(
     catalog.find((t) => t.id === id),
   );
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [credits, setCredits] = useState(false);
   const [busy, setBusy] = useState(false);
   const [timer, setTimer] = useState<number | null>(null);
   const [filter, setFilter] = useState<number>();
@@ -40,20 +52,23 @@ function TitleDetail({ id }: { id: string }) {
   const [privateNote, setPrivateNote] = useState("");
   const media = title?.media;
   useEffect(() => {
-    if (id === "hidden") return;
+    if (!id || id === "hidden") return;
     let active = true;
     client.getTitle(id).then(
       (result) => {
         if (active) setTitle(result);
       },
       (error) => {
-        if (active) setNotice(String(error));
+        if (active) {
+          setFailed(true);
+          setNotice(String(error));
+        }
       },
     );
     return () => {
       active = false;
     };
-  }, [id, client, setNotice]);
+  }, [id, client, setNotice, attempt]);
   useEffect(() => {
     if (!media || !filter) return;
     let active = true;
@@ -78,7 +93,9 @@ function TitleDetail({ id }: { id: string }) {
     });
   }, [store]);
   const item = library.find((i) => i.titleId === id);
-  useEffect(() => { setPrivateNote(item?.note ?? ""); }, [item?.note, id]);
+  useEffect(() => {
+    setPrivateNote(item?.note ?? "");
+  }, [item?.note, id]);
   const edit = async (
     patch: Parameters<typeof client.editLibrary>[0]["patch"],
   ) => {
@@ -104,7 +121,25 @@ function TitleDetail({ id }: { id: string }) {
       setBusy(false);
     }
   };
-  if (!title) return <Text style={{ padding: 24 }}>Loading title…</Text>;
+  if (!id || id === "hidden")
+    return <Empty title="Hidden title" text="This title is concealed." />;
+  if (!title)
+    return failed ? (
+      <Empty
+        title="Couldn’t load this title"
+        text="Check your connection and try again."
+        label="Retry"
+        action={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+      />
+    ) : (
+      <ActivityIndicator
+        style={{ marginTop: 42 }}
+        accessibilityLabel="Loading title"
+      />
+    );
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -114,16 +149,90 @@ function TitleDetail({ id }: { id: string }) {
         { paddingTop: 16, paddingBottom: 40 },
       ]}
     >
-      <Art title={title} wide />
-      <View style={{ marginTop: 24 }}>
-        <Heading
-          context={`${title.media} · ${title.year ?? "Year unknown"}`}
-          title={title.title}
+      <View
+        style={{
+          overflow: "hidden",
+          borderRadius: 26,
+          borderWidth: 1,
+          borderColor: "#FFE1FF45",
+        }}
+      >
+        <Art title={title} wide borderRadius={0} />
+        <LinearGradient
+          pointerEvents="none"
+          colors={["transparent", "#241329"]}
+          style={{
+            position: "absolute",
+            top: 60,
+            bottom: 0,
+            left: 0,
+            right: 0,
+          }}
         />
+      </View>
+      <View
+        style={{
+          marginTop: -42,
+          paddingHorizontal: 12,
+          flexDirection: "row",
+          alignItems: "flex-end",
+          gap: 14,
+          marginBottom: 14,
+        }}
+      >
+        <View style={{ width: 92 }}>
+          <Art title={title} borderRadius={13} />
+        </View>
+        <View style={{ flex: 1, paddingTop: 48 }}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              font.bold,
+              { fontSize: 24, lineHeight: 30, color: colors.pearl },
+            ]}
+          >
+            {title.title}
+          </Text>
+          <Text style={styles.metadata}>
+            {[
+              title.media === "movie"
+                ? "Film"
+                : title.media === "show"
+                  ? "TV"
+                  : "Game",
+              title.year,
+              title.rating != null ? `★ ${title.rating.toFixed(1)}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        </View>
+      </View>
+      <View>
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={() => router.push({ pathname: "/log", params: { id } })}
+        >
+          <LinearGradient
+            colors={["#ffaf9c", "#ff806d", "#ff735f"]}
+            style={styles.logSurface}
+          >
+            <Text style={[font.bold, { color: colors.ink }]}>
+              ＋ Log{" "}
+              {title.media === "show"
+                ? "episode"
+                : title.media === "movie"
+                  ? "viewing"
+                  : "session"}
+            </Text>
+          </LinearGradient>
+        </MotionPressable>
+        <TitleChat title={title} />
         {title.tagline && (
           <Text
             style={{
-              fontFamily: "LudexYellowtail",
+              ...font.script,
+              marginTop: 14,
               fontSize: 28,
               lineHeight: 36,
               color: colors.orchid,
@@ -182,7 +291,8 @@ function TitleDetail({ id }: { id: string }) {
         ) : null}
         {title.ratings?.map((r) => (
           <Text key={r.source} style={styles.metadata}>
-            {r.source} · {ratingLabel(r.source, r.rating)}{r.count != null ? ` · ${r.count.toLocaleString()} votes` : ""}
+            {r.source} · {ratingLabel(r.source, r.rating)}
+            {r.count != null ? ` · ${r.count.toLocaleString()} votes` : ""}
           </Text>
         ))}
         {session && (
@@ -192,17 +302,84 @@ function TitleDetail({ id }: { id: string }) {
             client={client}
           />
         )}
-        {title.directors?.length ? <CreditLine label="Directed by" names={title.directors} media={title.media} role="director" /> : null}
-        {title.creators?.length ? <CreditLine label="Created by" names={title.creators} media={title.media} role="creator" /> : null}
-        {title.writers?.length ? <CreditLine label="Written by" names={title.writers} media={title.media} role="creator" /> : null}
-        {title.developers?.length ? <CreditLine label="Developed by" names={title.developers} media={title.media} role="director" /> : null}
-        {title.publishers?.length ? <CreditLine label="Published by" names={title.publishers} media={title.media} role="director" /> : null}
-        {title.cast?.length ? (
-          <View style={{ marginVertical: 10 }}>
-            <Text style={styles.metadata}>Cast</Text>
-            {title.cast.slice(0, 12).map((person, index) => <Button key={`${person.name}-${index}`} compact contentStyle={{ justifyContent: "flex-start" }} onPress={() => router.push({ pathname: "/(tabs)/discover", params: { media: title.media, actor: person.name } })}>{person.name}{person.character ? ` · ${person.character}` : ""}</Button>)}
+        {!!(
+          title.directors?.length ||
+          title.creators?.length ||
+          title.writers?.length ||
+          title.developers?.length ||
+          title.publishers?.length ||
+          title.cast?.length
+        ) && (
+          <Button
+            icon={credits ? "chevron-up" : "chevron-down"}
+            accessibilityState={{ expanded: credits }}
+            onPress={() => setCredits(!credits)}
+          >
+            {title.media === "game" ? "Studios & credits" : "Cast & crew"}
+          </Button>
+        )}
+        {credits && (
+          <View style={styles.glass}>
+            {title.directors?.length ? (
+              <CreditLine
+                label="Directed by"
+                names={title.directors}
+                media={title.media}
+                role="director"
+              />
+            ) : null}
+            {title.creators?.length ? (
+              <CreditLine
+                label="Created by"
+                names={title.creators}
+                media={title.media}
+                role="creator"
+              />
+            ) : null}
+            {title.writers?.length ? (
+              <CreditLine
+                label="Written by"
+                names={title.writers}
+                media={title.media}
+              />
+            ) : null}
+            {title.developers?.length ? (
+              <CreditLine
+                label="Developed by"
+                names={title.developers}
+                media={title.media}
+              />
+            ) : null}
+            {title.publishers?.length ? (
+              <CreditLine
+                label="Published by"
+                names={title.publishers}
+                media={title.media}
+              />
+            ) : null}
+            {title.cast?.length ? (
+              <View style={{ marginVertical: 10 }}>
+                <Text style={styles.metadata}>Cast</Text>
+                {title.cast.slice(0, 12).map((person, index) => (
+                  <Button
+                    key={`${person.name}-${index}`}
+                    compact
+                    contentStyle={{ justifyContent: "flex-start" }}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(tabs)/discover",
+                        params: { media: title.media, actor: person.name },
+                      })
+                    }
+                  >
+                    {person.name}
+                    {person.character ? ` · ${person.character}` : ""}
+                  </Button>
+                ))}
+              </View>
+            ) : null}
           </View>
-        ) : null}
+        )}
         {title.synopsis ? (
           <Text
             variant="bodyLarge"
@@ -216,65 +393,170 @@ function TitleDetail({ id }: { id: string }) {
             Original platform / edition: {title.platform}
           </Text>
         ) : null}
-        {!!title.platforms?.length && <View style={{ marginVertical: 8 }}>
-          <Text style={styles.metadata}>Platforms</Text>
-          <Text style={{ color: colors.pearl }}>{title.platforms.join(" · ")}</Text>
-        </View>}
-        {!!title.timeToBeat && <View style={{ marginVertical: 8 }}>
-          <Text style={styles.metadata}>Estimated time to beat</Text>
-          <Text style={{ color: colors.pearl }}>
-            {[title.timeToBeat.hastily ? `Main story ${title.timeToBeat.hastily}h` : "", title.timeToBeat.normally ? `Main + extras ${title.timeToBeat.normally}h` : "", title.timeToBeat.completely ? `Completionist ${title.timeToBeat.completely}h` : ""].filter(Boolean).join(" · ") || "No estimate available"}
-            {title.timeToBeat.count ? ` · ${title.timeToBeat.count.toLocaleString()} reports` : ""}
-          </Text>
-        </View>}
-        {!!title.multiplayerModes?.length && <View style={{ marginVertical: 8 }}>
-          <Text style={styles.metadata}>Multiplayer</Text>
-          {title.multiplayerModes.map((mode, index) => <Text key={`${mode.platform ?? "mode"}-${index}`} style={{ color: colors.pearl, marginTop: 3 }}>
-            {[mode.platform, mode.onlineCoop ? `Online co-op${mode.onlineMax ? ` · up to ${mode.onlineMax}` : ""}` : "", mode.offlineCoop ? `Local co-op${mode.offlineMax ? ` · up to ${mode.offlineMax}` : ""}` : "", mode.splitScreen ? "Split screen" : ""].filter(Boolean).join(" · ") || "No co-op details available"}
-          </Text>)}
-        </View>}
-        {!!title.trailers?.length && <View style={{ marginVertical: 16 }}>
-          <Text variant="titleMedium" style={styles.metadata}>Trailers</Text>
-          {title.trailers.map((trailer, index) => <Button key={`${trailer.url}-${index}`} icon="play-circle-outline" contentStyle={{ justifyContent: "flex-start" }} onPress={() => Linking.openURL(trailer.url)}>{trailer.name || "Watch trailer"}</Button>)}
-        </View>}
-        {!!title.watchProviders && <View style={{ marginVertical: 14 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text variant="titleMedium" style={styles.metadata}>Where to watch</Text>
-            <Menu visible={regionMenu} onDismiss={() => setRegionMenu(false)} anchor={<Button onPress={() => setRegionMenu(true)}>{region}</Button>}>
-              {Object.keys(title.watchProviders).sort().map((code) => <Menu.Item key={code} title={code} onPress={() => { setRegion(code); setRegionMenu(false); }} />)}
-            </Menu>
+        {!!title.platforms?.length && (
+          <View style={{ marginVertical: 8 }}>
+            <Text style={styles.metadata}>Platforms</Text>
+            <Text style={{ color: colors.pearl }}>
+              {title.platforms.join(" · ")}
+            </Text>
           </View>
-          {(() => {
-            const offer = title.watchProviders?.[region];
-            if (!offer) return <Text style={styles.metadata}>No availability data for {region}.</Text>;
-            return <View>
-              {([["Subscription", offer.stream], ["Free or with ads", offer.free], ["Rent", offer.rent], ["Buy", offer.buy]] as const).map(([label, providers]) => providers?.length ? <View key={label} style={{ marginTop: 8 }}>
-                <Text style={styles.metadata}>{label}</Text>
-                {providers.map((provider, index) => <Text key={`${provider}-${index}`} style={{ color: colors.pearl, marginVertical: 2 }}>• {provider}</Text>)}
-              </View> : null)}
-              {title.watchAttribution ? <Text style={[styles.metadata, { marginTop: 8 }]}>{title.watchAttribution}</Text> : null}
-            </View>;
-          })()}
-        </View>}
+        )}
+        {!!title.timeToBeat && (
+          <View style={{ marginVertical: 8 }}>
+            <Text style={styles.metadata}>Estimated time to beat</Text>
+            <Text style={{ color: colors.pearl }}>
+              {[
+                title.timeToBeat.hastily
+                  ? `Main story ${title.timeToBeat.hastily}h`
+                  : "",
+                title.timeToBeat.normally
+                  ? `Main + extras ${title.timeToBeat.normally}h`
+                  : "",
+                title.timeToBeat.completely
+                  ? `Completionist ${title.timeToBeat.completely}h`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "No estimate available"}
+              {title.timeToBeat.count
+                ? ` · ${title.timeToBeat.count.toLocaleString()} reports`
+                : ""}
+            </Text>
+          </View>
+        )}
+        {!!title.multiplayerModes?.length && (
+          <View style={{ marginVertical: 8 }}>
+            <Text style={styles.metadata}>Multiplayer</Text>
+            {title.multiplayerModes.map((mode, index) => (
+              <Text
+                key={`${mode.platform ?? "mode"}-${index}`}
+                style={{ color: colors.pearl, marginTop: 3 }}
+              >
+                {[
+                  mode.platform,
+                  mode.onlineCoop
+                    ? `Online co-op${mode.onlineMax ? ` · up to ${mode.onlineMax}` : ""}`
+                    : "",
+                  mode.offlineCoop
+                    ? `Local co-op${mode.offlineMax ? ` · up to ${mode.offlineMax}` : ""}`
+                    : "",
+                  mode.splitScreen ? "Split screen" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "No co-op details available"}
+              </Text>
+            ))}
+          </View>
+        )}
+        {!!title.trailers?.length && (
+          <View style={{ marginVertical: 16 }}>
+            <Text variant="titleMedium" style={styles.metadata}>
+              Trailers
+            </Text>
+            {title.trailers.map((trailer, index) => (
+              <Button
+                key={`${trailer.url}-${index}`}
+                icon="play-circle-outline"
+                contentStyle={{ justifyContent: "flex-start" }}
+                onPress={() => Linking.openURL(trailer.url)}
+              >
+                {trailer.name || "Watch trailer"}
+              </Button>
+            ))}
+          </View>
+        )}
+        {!!title.watchProviders && (
+          <View style={styles.glass}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Text variant="titleMedium" style={styles.metadata}>
+                Where to watch
+              </Text>
+              <Menu
+                visible={regionMenu}
+                onDismiss={() => setRegionMenu(false)}
+                anchor={
+                  <Button onPress={() => setRegionMenu(true)}>{region}</Button>
+                }
+              >
+                {Object.keys(title.watchProviders)
+                  .sort()
+                  .map((code) => (
+                    <Menu.Item
+                      key={code}
+                      title={code}
+                      onPress={() => {
+                        setRegion(code);
+                        setRegionMenu(false);
+                      }}
+                    />
+                  ))}
+              </Menu>
+            </View>
+            {(() => {
+              const offer = title.watchProviders?.[region];
+              if (!offer)
+                return (
+                  <Text style={styles.metadata}>
+                    No availability data for {region}.
+                  </Text>
+                );
+              return (
+                <View>
+                  {(
+                    [
+                      ["Subscription", offer.stream],
+                      ["Free or with ads", offer.free],
+                      ["Rent", offer.rent],
+                      ["Buy", offer.buy],
+                    ] as const
+                  ).map(([label, providers]) =>
+                    providers?.length ? (
+                      <View key={label} style={{ marginTop: 8 }}>
+                        <Text style={styles.metadata}>{label}</Text>
+                        {providers.map((provider, index) => (
+                          <Text
+                            key={`${provider}-${index}`}
+                            style={{ color: colors.pearl, marginVertical: 2 }}
+                          >
+                            • {provider}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null,
+                  )}
+                  {offer.url?.startsWith("https://") && (
+                    <Button
+                      icon="open-in-new"
+                      onPress={() =>
+                        Linking.openURL(offer.url).catch(() =>
+                          setNotice("Could not open streaming options."),
+                        )
+                      }
+                    >
+                      Open streaming options
+                    </Button>
+                  )}
+                  {title.watchAttribution ? (
+                    <Text style={[styles.metadata, { marginTop: 8 }]}>
+                      {title.watchAttribution}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })()}
+          </View>
+        )}
         {title.artworkAttribution ? (
           <Text style={[styles.metadata, { marginVertical: 12 }]}>
             {title.artworkAttribution}
           </Text>
         ) : null}
-        <Button
-          mode="contained"
-          icon="plus"
-          disabled={id === "hidden"}
-          onPress={() => router.push({ pathname: "/log", params: { id } })}
-          contentStyle={{ minHeight: 52 }}
-        >
-          Log{" "}
-          {title.media === "show"
-            ? "episode"
-            : title.media === "movie"
-              ? "viewing"
-              : "session"}
-        </Button>
         <Button
           icon="pencil-outline"
           disabled={id === "hidden"}
@@ -283,7 +565,6 @@ function TitleDetail({ id }: { id: string }) {
         >
           Write a review
         </Button>
-        <TitleChat title={title} />
         <GameAchievements title={title} />
         <View
           style={{
@@ -314,14 +595,16 @@ function TitleDetail({ id }: { id: string }) {
           status={item?.owned ? "checked" : "unchecked"}
           onPress={() => edit({ owned: !item?.owned })}
         />
-        <Text style={styles.metadata}>Ownership is a collection flag only. It does not record play or viewing progress.</Text>
+
         <Checkbox.Item
           label="Archive this library item"
           status={item?.archived ? "checked" : "unchecked"}
           onPress={() => edit({ archived: !item?.archived })}
         />
         <Text style={[styles.metadata, { marginTop: 8 }]}>Private note</Text>
-        <Text style={styles.metadata}>Only you can see this note. Add a reminder before you watch or play.</Text>
+        <Text style={styles.metadata}>
+          Only you can see this note. Add a reminder before you watch or play.
+        </Text>
         <TextInput
           mode="outlined"
           label="Personal reminder"
@@ -332,7 +615,11 @@ function TitleDetail({ id }: { id: string }) {
           accessibilityLabel="Private library note"
           style={{ marginTop: 8 }}
         />
-        <Button mode="outlined" disabled={busy || privateNote === (item?.note ?? "")} onPress={() => void edit({ note: privateNote })}>
+        <Button
+          mode="outlined"
+          disabled={busy || privateNote === (item?.note ?? "")}
+          onPress={() => void edit({ note: privateNote })}
+        >
           Save private note
         </Button>
         {title.media === "game" ? (
@@ -367,10 +654,7 @@ function TitleDetail({ id }: { id: string }) {
             </Text>
           </>
         ) : null}
-        <Text style={styles.metadata}>
-          Library state records your intent. It never manufactures watched
-          episodes, game achievements or completion.
-        </Text>
+
         {pending
           .filter((p) => p.payload.titleId === id)
           .map((p) => (
@@ -399,11 +683,41 @@ function TitleDetail({ id }: { id: string }) {
   );
 }
 
-function CreditLine({ label, names, media, role }: { label: string; names: string[]; media: CatalogHit["media"]; role: "actor" | "director" | "creator" }) {
-  return <View style={{ marginVertical: 4 }}>
-    <Text style={styles.metadata}>{label}</Text>
-    <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-      {names.map((name, index) => <Button key={`${name}-${index}`} compact contentStyle={{ minHeight: 36 }} onPress={() => router.push({ pathname: "/(tabs)/discover", params: { media, [role]: name } })}>{name}</Button>)}
+function CreditLine({
+  label,
+  names,
+  media,
+  role,
+}: {
+  label: string;
+  names: string[];
+  media: CatalogHit["media"];
+  role?: "actor" | "director" | "creator";
+}) {
+  return (
+    <View style={{ marginVertical: 4 }}>
+      <Text style={styles.metadata}>{label}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        {!role ? (
+          <Text>{names.join(" · ")}</Text>
+        ) : (
+          names.map((name, index) => (
+            <Button
+              key={`${name}-${index}`}
+              compact
+              contentStyle={{ minHeight: 36 }}
+              onPress={() =>
+                router.push({
+                  pathname: "/(tabs)/discover",
+                  params: { media, [role]: name },
+                })
+              }
+            >
+              {name}
+            </Button>
+          ))
+        )}
+      </View>
     </View>
-  </View>;
+  );
 }

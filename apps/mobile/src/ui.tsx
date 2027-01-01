@@ -4,6 +4,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from "react-native";
 import type {
@@ -15,7 +16,7 @@ import type {
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { Appbar, Button, FAB, Text } from "react-native-paper";
+import { Appbar, Button, Icon, Text } from "react-native-paper";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -71,7 +72,12 @@ export function MotionPressable({
 
   const handlePressIn = (event: GestureResponderEvent) => {
     if (motionEnabled && !disabled) {
-      scale.set(withTiming(PRESS_IN_SCALE, { duration: PRESS_DURATION, easing: EASE_OUT }));
+      scale.set(
+        withTiming(PRESS_IN_SCALE, {
+          duration: PRESS_DURATION,
+          easing: EASE_OUT,
+        }),
+      );
     }
     onPressIn?.(event);
   };
@@ -99,16 +105,100 @@ export function MotionPressable({
   );
 }
 
+export function ScriptHeading({
+  text,
+  compact = false,
+}: {
+  text: string;
+  compact?: boolean;
+}) {
+  const { reducedMotion } = useLudex();
+  const [count, setCount] = React.useState(0);
+  useEffect(() => {
+    if (reducedMotion) return;
+    let index = 0;
+    const timer = setInterval(
+      () => {
+        setCount(++index);
+        if (index >= text.length) clearInterval(timer);
+      },
+      Math.min(50, 600 / text.length),
+    );
+    return () => clearInterval(timer);
+  }, [text, reducedMotion]);
+  return (
+    <Text
+      accessibilityRole="header"
+      accessibilityLabel={text}
+      numberOfLines={compact ? 1 : undefined}
+      adjustsFontSizeToFit={compact}
+      maxFontSizeMultiplier={compact ? 1.35 : undefined}
+      style={styles.script}
+    >
+      {reducedMotion ? text : text.slice(0, count)}
+      {!reducedMotion && count < text.length && (
+        <Text
+          style={{
+            ...font.script,
+            color: "transparent",
+            textDecorationLine: "none",
+          }}
+        >
+          {text.slice(count)}
+        </Text>
+      )}
+    </Text>
+  );
+}
+
+export function JournalBar({ title }: { title: string }) {
+  const { width, fontScale } = useWindowDimensions();
+  const narrow = width < 350 || fontScale > 1.25;
+  return (
+    <Appbar.Header style={styles.appbar}>
+      <View style={{ flex: 1, paddingLeft: 12 }}>
+        <ScriptHeading text={title} compact />
+      </View>
+      <MotionPressable
+        accessibilityRole="button"
+        accessibilityLabel="Log by chat with Luna, your AI companion"
+        onPress={() => router.push("/companion")}
+        hitSlop={2}
+      >
+        <LinearGradient colors={["#593B64", "#31203E"]} style={styles.luna}>
+          <Image
+            source={require("../assets/art/luna.webp")}
+            style={{ width: 24, height: 24 }}
+          />
+          <Text
+            maxFontSizeMultiplier={1.4}
+            style={{ ...font.semibold, fontSize: 12, color: colors.pearl }}
+          >
+            {narrow ? "Luna" : "Log with Luna"}
+          </Text>
+        </LinearGradient>
+      </MotionPressable>
+      <Appbar.Action
+        icon="cog-outline"
+        accessibilityLabel="Settings"
+        onPress={() => router.push("/settings")}
+      />
+    </Appbar.Header>
+  );
+}
+
 export function Page({
   title,
   children,
   refresh,
   subtitle,
+  tab = false,
 }: {
   title: string;
   children: React.ReactNode;
   refresh?: () => Promise<void>;
   subtitle?: string;
+  tab?: boolean;
 }) {
   const { store, reducedMotion } = useLudex();
   const motionEnabled = !reducedMotion;
@@ -140,22 +230,7 @@ export function Page({
 
   return (
     <View style={styles.page}>
-      <Appbar.Header style={styles.appbar} mode="center-aligned">
-        <Appbar.Content
-          title={title}
-          titleStyle={[type.title, styles.appbarTitle]}
-        />
-        <Appbar.Action
-          icon="creation-outline"
-          accessibilityLabel="Open companion"
-          onPress={() => router.push("/companion")}
-        />
-        <Appbar.Action
-          icon="cog-outline"
-          accessibilityLabel="Settings"
-          onPress={() => router.push("/settings")}
-        />
-      </Appbar.Header>
+      {tab ? <JournalBar title={title} /> : <View style={{ height: 12 }} />}
       <Animated.ScrollView
         ref={scroll}
         onScroll={onScroll}
@@ -202,7 +277,7 @@ export function Art({
   decorative?: boolean;
   borderRadius?: number;
 }) {
-  const { settings } = useLudex();
+  const { settings, reducedMotion } = useLudex();
   const [failedUri, setFailedUri] = React.useState<string>();
   const uri = wide ? (title.backdrop ?? title.artwork) : title.artwork;
   const size = decorative
@@ -223,21 +298,37 @@ export function Art({
         size,
       ]}
     >
-      {uri && uri !== failedUri && !settings.lowData ? (
+      {!decorative && (
+        <LinearGradient
+          colors={["#4B2D52", "#22142F"]}
+          style={styles.placeholder}
+        >
+          <Text
+            numberOfLines={3}
+            style={[
+              styles.script,
+              {
+                textAlign: "center",
+                fontSize: wide ? 26 : 19,
+                lineHeight: wide ? 34 : 25,
+              },
+            ]}
+          >
+            {title.title}
+          </Text>
+        </LinearGradient>
+      )}
+      {uri && uri !== failedUri && !settings.lowData && (
         <Image
           source={{ uri }}
           contentFit="cover"
+          recyclingKey={uri}
+          transition={reducedMotion ? 0 : 210}
           style={StyleSheet.absoluteFill}
           onError={() => setFailedUri(uri)}
           accessible={!decorative}
           accessibilityLabel={decorative ? undefined : `${title.title} artwork`}
         />
-      ) : decorative ? null : (
-        <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: wide ? 14 : 6 }}>
-          <Text numberOfLines={3} style={[display, { fontSize: wide ? 22 : 14, textAlign: "center" }]}>
-            {title.title}
-          </Text>
-        </View>
       )}
     </View>
   );
@@ -264,7 +355,8 @@ export function Cover({
         {title.title}
       </Text>
       <Text style={styles.metadata}>
-        {title.year ? `${title.year} · ` : ""}{title.media}
+        {title.year ? `${title.year} · ` : ""}
+        {title.media}
       </Text>
     </MotionPressable>
   );
@@ -279,7 +371,9 @@ export function Heading({
 }) {
   return (
     <View style={styles.heading}>
-      <Text accessibilityRole="header" style={[display, styles.headingTitle]}>{title}</Text>
+      <Text accessibilityRole="header" style={[display, styles.headingTitle]}>
+        {title}
+      </Text>
       {context ? <Text style={styles.headingContext}>{context}</Text> : null}
     </View>
   );
@@ -302,9 +396,7 @@ export function CinematicHeader({
     cancelAnimation(aperture);
     aperture.set(animate ? 1.055 : 1);
     if (animate) {
-      aperture.set(
-        withTiming(1, { duration: 720, easing: EASE_OUT }),
-      );
+      aperture.set(withTiming(1, { duration: 720, easing: EASE_OUT }));
     }
     return () => cancelAnimation(aperture);
   }, [animate, aperture]);
@@ -315,10 +407,20 @@ export function CinematicHeader({
     if (!motion?.enabled) return { opacity: 1, transform: [{ translateY: 0 }] };
     const scrollY = motion.scrollY.get();
     return {
-      opacity: interpolate(scrollY, [0, 200, 360], [1, 0.96, 0.82], Extrapolation.CLAMP),
+      opacity: interpolate(
+        scrollY,
+        [0, 200, 360],
+        [1, 0.96, 0.82],
+        Extrapolation.CLAMP,
+      ),
       transform: [
         {
-          translateY: interpolate(scrollY, [0, 240], [0, -16], Extrapolation.CLAMP),
+          translateY: interpolate(
+            scrollY,
+            [0, 240],
+            [0, -16],
+            Extrapolation.CLAMP,
+          ),
         },
       ],
     };
@@ -361,9 +463,14 @@ export function CinematicHeader({
         locations={[0, 0.38, 1]}
         style={styles.heroCopy}
       >
-        <Text accessibilityRole="header" style={styles.heroTitle}>{name}</Text>
+        <Text accessibilityRole="header" style={styles.heroTitle}>
+          {name}
+        </Text>
         {title ? (
-          <Text variant="titleMedium" style={{ color: accent, marginTop: 6, textAlign: "center" }}>
+          <Text
+            variant="titleMedium"
+            style={{ color: accent, marginTop: 6, textAlign: "center" }}
+          >
             Featured · {title.title}
           </Text>
         ) : null}
@@ -389,18 +496,28 @@ export function Landscape({
       style={{ width, marginRight: 14 }}
     >
       <Art title={title} wide />
-      <Text variant="titleMedium" numberOfLines={2} style={styles.landscapeTitle}>
+      <Text
+        variant="titleMedium"
+        numberOfLines={2}
+        style={styles.landscapeTitle}
+      >
         {title.title}
       </Text>
       <Text style={styles.metadata}>
-        {title.year ? `${title.year} · ` : ""}{title.media}
+        {title.year ? `${title.year} · ` : ""}
+        {title.media}
       </Text>
     </MotionPressable>
   );
 }
 
 export function MediaBadge({ media }: { media: string }) {
-  const label = media === "movie" ? "FILM" : media === "show" ? "SERIES" : media.toUpperCase();
+  const label =
+    media === "movie"
+      ? "FILM"
+      : media === "show"
+        ? "SERIES"
+        : media.toUpperCase();
   const accent = mediaAccent(media);
   return (
     <View style={[styles.mediaBadge, { backgroundColor: accent }]}>
@@ -433,7 +550,9 @@ export function Empty({
 }) {
   return (
     <View style={styles.empty}>
-      <Text accessibilityRole="header" style={[display, styles.emptyTitle]}>{title}</Text>
+      <Text accessibilityRole="header" style={[display, styles.emptyTitle]}>
+        {title}
+      </Text>
       <Text variant="bodyLarge" style={styles.emptyText}>
         {text}
       </Text>
@@ -453,14 +572,21 @@ export function Empty({
 
 export function LogButton() {
   return (
-    <FAB
-      icon="plus"
-      label="Log"
-      accessibilityLabel="Log a film, show or game"
-      style={styles.logButton}
-      color={colors.ink}
-      onPress={() => router.push("/log")}
-    />
+    <View style={styles.logButton}>
+      <MotionPressable
+        accessibilityRole="button"
+        accessibilityLabel="Log a film, show or game"
+        onPress={() => router.push("/log")}
+      >
+        <LinearGradient
+          colors={["#FFAF9C", "#FF806D", "#FF735F"]}
+          style={styles.logSurface}
+        >
+          <Icon source="plus" size={22} color={colors.ink} />
+          <Text style={{ ...font.bold, color: colors.ink }}>Log</Text>
+        </LinearGradient>
+      </MotionPressable>
+    </View>
   );
 }
 
@@ -492,11 +618,17 @@ export function MediaFilters({
         >
           <LinearGradient
             pointerEvents="none"
-            colors={["#FFF6FF52", "#F3DFFF0A", "#160D2000", "#160D2029"]}
-            locations={[0, 0.38, 0.54, 1]}
+            colors={
+              v === value ? ["#FFF0FA", "#E3C3FA"] : ["#FFFFFF12", "#160D2029"]
+            }
             style={StyleSheet.absoluteFill}
           />
-          <Text style={[styles.filterLabel, { color: v === value ? colors.ink : colors.pearl }]}>
+          <Text
+            style={[
+              styles.filterLabel,
+              { color: v === value ? colors.ink : colors.pearl },
+            ]}
+          >
             {label}
           </Text>
         </MotionPressable>
@@ -506,14 +638,64 @@ export function MediaFilters({
 }
 
 export const styles = StyleSheet.create({
+  glass: {
+    backgroundColor: "#382344A8",
+    borderWidth: 1,
+    borderColor: "#D5ACE736",
+    borderTopColor: "#FDE9FF66",
+    padding: 14,
+    borderRadius: 23,
+    gap: 6,
+    marginVertical: 8,
+  },
   page: { flex: 1, backgroundColor: colors.ink },
-  appbar: { backgroundColor: colors.ink },
-  appbarTitle: { textAlign: "center", letterSpacing: 0.2 },
+  appbar: { backgroundColor: colors.ink, height: 62 },
+  script: {
+    ...font.script,
+    fontSize: 31,
+    lineHeight: 43,
+    color: colors.pearl,
+    textDecorationLine: "underline",
+    paddingHorizontal: 3,
+  },
+  placeholder: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 5,
+  },
+  luna: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 44,
+    paddingHorizontal: 11,
+    gap: 6,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#D9AAF644",
+    borderTopColor: "#FFE8FF88",
+  },
   content: { paddingHorizontal: 18, paddingTop: 2, paddingBottom: 20 },
-  metadata: { ...type.metadata, fontSize: 12, color: colors.muted, lineHeight: 19 },
+  metadata: {
+    ...type.metadata,
+    fontSize: 12,
+    color: colors.muted,
+    lineHeight: 19,
+  },
   heading: { alignItems: "center", marginBottom: 20 },
-  headingTitle: { textAlign: "center", fontSize: 31, lineHeight: 37, letterSpacing: -0.8 },
-  headingContext: { ...type.metadata, textAlign: "center", color: colors.muted, marginTop: 7, fontSize: 13 },
+  headingTitle: {
+    textAlign: "center",
+    fontSize: 31,
+    lineHeight: 37,
+    letterSpacing: -0.8,
+  },
+  headingContext: {
+    ...type.metadata,
+    textAlign: "center",
+    color: colors.muted,
+    marginTop: 7,
+    fontSize: 13,
+  },
   heroFrame: {
     minHeight: 188,
     justifyContent: "flex-end",
@@ -579,13 +761,24 @@ export const styles = StyleSheet.create({
     padding: 20,
     marginTop: 2,
     marginBottom: 20,
-    borderRadius: 10,
+    borderRadius: 26,
     borderWidth: 1,
-    borderColor: colors.outline,
-    backgroundColor: colors.surface,
+    borderColor: "#ECD4FF30",
+    borderTopColor: "#ECD4FF60",
+    backgroundColor: "#43274E80",
   },
-  emptyTitle: { fontSize: 25, lineHeight: 31, marginBottom: 10, textAlign: "center" },
-  emptyText: { ...type.body, color: colors.muted, lineHeight: 22, textAlign: "center" },
+  emptyTitle: {
+    fontSize: 25,
+    lineHeight: 31,
+    marginBottom: 10,
+    textAlign: "center",
+  },
+  emptyText: {
+    ...type.body,
+    color: colors.muted,
+    lineHeight: 22,
+    textAlign: "center",
+  },
   emptyButton: {
     alignSelf: "center",
     marginTop: 20,
@@ -596,10 +789,20 @@ export const styles = StyleSheet.create({
     bottom: 18,
     right: 20,
     backgroundColor: colors.coral,
-    borderRadius: 20,
-    borderTopColor: "#F3DFFF99",
-    borderTopWidth: 2,
+    borderRadius: 28,
     elevation: 8,
+    shadowColor: colors.coral,
+  },
+  logSurface: {
+    flexDirection: "row",
+    gap: 6,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 19,
+    minHeight: 54,
+    borderRadius: 28,
+    borderTopColor: "#fff1daaf",
+    borderTopWidth: 1.5,
   },
   pressed: { opacity: 0.75 },
   filters: {
@@ -607,22 +810,28 @@ export const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "center",
     gap: 6,
-    marginBottom: 18,
+    marginBottom: 10,
   },
   filterChip: {
     minHeight: 48,
     minWidth: 48,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 8,
     justifyContent: "center",
     alignItems: "center",
-    borderRadius: 17,
+    borderRadius: 24,
     overflow: "hidden",
     borderWidth: 1,
     borderTopColor: "#F3DFFF80",
   },
-  selectedFilterChip: { backgroundColor: colors.coral, borderColor: colors.coral },
-  idleFilterChip: { backgroundColor: colors.surface, borderColor: colors.outline },
+  selectedFilterChip: {
+    backgroundColor: colors.pearl,
+    borderColor: colors.pearl,
+  },
+  idleFilterChip: {
+    backgroundColor: colors.surface,
+    borderColor: colors.outline,
+  },
   filterLabel: { ...font.semibold, fontSize: 13, letterSpacing: 0 },
   search: {
     marginBottom: 16,

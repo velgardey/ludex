@@ -53,14 +53,13 @@ func TestTitleChat(t *testing.T) {
 			http.Error(w, "provider private detail", 500)
 			return
 		}
-		w.Write([]byte(`{"output_text":"Which moment got to you?","usage":{"input_tokens":200,"output_tokens":12}}`))
+		w.Write([]byte(`{"output_text":"Which moment got to you?"}`))
 	}))
 	defer provider.Close()
 	cfg := testCloudConfig(user, provider.URL, func(context.Context, string) ([]LibraryRecord, error) {
 		t.Fatal("read private library")
 		return nil, nil
 	})
-	cfg.Limits.MonthlyResponsesPerUser = 3
 	cfg.Limits.RequestsPerMinute = 2
 	const path = "/api/assistant/title-chat"
 	req := map[string]any{"titleId": "movie:1", "requestId": uuid.NewString(), "text": "It made me cry."}
@@ -94,10 +93,37 @@ func TestTitleChat(t *testing.T) {
 	}
 	cfg.Limits.RequestsPerMinute = 6
 	check(502, "assistant-provider-failed")
-	req["requestId"] = uuid.NewString()
-	check(429, "allowance-exhausted")
 	var messages int
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM assistant_messages").Scan(&messages); err != nil || messages != 0 || calls.Load() != 3 {
 		t.Fatalf("stored messages=%d, provider calls=%d, err=%v", messages, calls.Load(), err)
+	}
+}
+
+func TestAzureResourceEndpointNormalization(t *testing.T) {
+	for _, resource := range []string{"https://demo.services.ai.azure.com", "https://demo.openai.azure.com"} {
+		for _, suffix := range []string{"", "/", "/openai/v1/"} {
+			got, err := azureEndpoint(resource+suffix, "/responses")
+			if err != nil || got != resource+"/openai/v1/responses" {
+				t.Fatalf("unexpected endpoint %q: %v", got, err)
+			}
+		}
+	}
+}
+
+func TestConcurrentChatsRespectActiveRequestLimit(t *testing.T) {
+	pool := setupCompanionDB(t).pool
+	user := uuid.NewString()
+	addTestUsers(t, pool, user)
+	service := Service{db: pool, cfg: Config{Limits: Limits{MaxConcurrentRequests: 1}}}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := service.beginTitleChat(t.Context(), user, titleRequestPrefix+uuid.NewString())
+			results <- err
+		}()
+	}
+	first, second := <-results, <-results
+	if !((first == nil && second == ErrRequestInProgress) || (second == nil && first == ErrRequestInProgress)) {
+		t.Fatalf("expected one accepted request and one rejected, got %v, %v", first, second)
 	}
 }

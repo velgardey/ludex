@@ -4,7 +4,7 @@ import { SqliteRepository } from "../src/store/sqlite.ts";
 import { createApplication } from "../src/http.ts";
 test("HTTP authenticates principals, enforces CORS/body validation and starts with empty real account", async () => {
   const app = await createApplication(new SqliteRepository(":memory:"), {
-    auth: { mode: "local", inviteCode: "invite" },
+    auth: { mode: "local" },
     corsOrigins: ["http://localhost:3000"],
   });
   const call = (
@@ -34,7 +34,6 @@ test("HTTP authenticates principals, enforces CORS/body validation and starts wi
     403,
   );
   const signup = await call("/auth/signup", {
-    inviteCode: "invite",
     email: "alice@example.test",
     password: "an-example-long-password",
     displayName: "Alice",

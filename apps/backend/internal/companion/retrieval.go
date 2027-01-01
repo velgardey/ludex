@@ -96,7 +96,7 @@ func (lookup journalLookup) matches(record *LibraryRecord) bool {
 	return record.State == lookup.state && (!lookup.watched || record.Media == "movie" || record.Media == "show")
 }
 
-func (s *Service) retrieve(ctx context.Context, userID, requestID, query string) (retrievalResult, error) {
+func (s *Service) retrieve(ctx context.Context, userID, query string) (retrievalResult, error) {
 	lookup := parseJournalLookup(query)
 	var records []LibraryRecord
 	if s.cfg.LoadLibrary != nil {
@@ -151,8 +151,8 @@ func (s *Service) retrieve(ctx context.Context, userID, requestID, query string)
 			}
 			return docs[i].ID < docs[j].ID
 		})
-		if s.responsesReady() && s.cfg.EmbeddingDeployment != "" && s.budget.embeddingsEnabled() && s.cloudAllowed(ctx, userID) {
-			if embedded, err := s.semanticRank(ctx, userID, requestID, query, docs); err == nil && len(embedded) > 0 {
+		if s.responsesReady() && s.cfg.EmbeddingDeployment != "" && s.cloudAllowed(ctx, userID) {
+			if embedded, err := s.semanticRank(ctx, userID, query, docs); err == nil && len(embedded) > 0 {
 				docs = embedded
 			}
 		}
@@ -473,7 +473,7 @@ func catalogDocument(hit catalog.Hit) retrievalDocument {
 	}
 }
 
-func (s *Service) semanticRank(ctx context.Context, userID, requestID, query string, docs []retrievalDocument) ([]retrievalDocument, error) {
+func (s *Service) semanticRank(ctx context.Context, userID, query string, docs []retrievalDocument) ([]retrievalDocument, error) {
 	limit := s.cfg.Limits.MaxLibraryRecords
 	if limit <= 0 {
 		return nil, errors.New("library retrieval limit is not configured")
@@ -523,7 +523,7 @@ func (s *Service) semanticRank(ctx context.Context, userID, requestID, query str
 	if inputBytes > s.cfg.Limits.MaxContextTokens {
 		return nil, errors.New("embedding context exceeds configured limit")
 	}
-	vectors, err := s.callEmbeddings(ctx, userID, requestID, inputs)
+	vectors, err := s.callEmbeddings(ctx, inputs)
 	if err != nil {
 		return nil, err
 	}

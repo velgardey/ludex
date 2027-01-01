@@ -131,9 +131,7 @@ export function Companion({
   const cloudReady = state?.status === "ready";
   const mode = disabled
     ? "Companion unavailable"
-    : state?.status === "allowance-exhausted" && state.cloudConsent
-      ? "Cloud limit reached · journal search available"
-      : cloudReady && state.cloudConsent
+    : cloudReady && state.cloudConsent
         ? "Cloud replies on"
         : "Journal & catalog search · no cloud replies";
 
@@ -142,7 +140,7 @@ export function Companion({
     if (
       reset &&
       !window.confirm(
-        "Clear your saved conversation and search memory? Your allowance stays the same.",
+        "Clear your saved conversation and search memory?",
       )
     )
       return;
@@ -308,14 +306,6 @@ export function Companion({
                 ? "Loading your saved conversation…"
                 : "Waiting for your conversation"}
         </span>
-        {cloudReady &&
-        state.cloudConsent &&
-        state.allowance &&
-        Number.isFinite(state.allowance.remaining) ? (
-          <span className={styles.allowance}>
-            ${Math.max(0, state.allowance.remaining).toFixed(3)} left
-          </span>
-        ) : null}
         {signedIn ? (
           <button
             className={styles.refreshButton}
@@ -665,8 +655,6 @@ function errorText(error: unknown, fallback: string) {
   if (error instanceof LudexError) {
     if (error.status === 401 || error.status === 403)
       return "Your Ludex session has expired. Sign in again to continue.";
-    if (error.code === "allowance-exhausted")
-      return "Your assistant allowance is used for now. Your saved conversation is still here.";
     return error.message || fallback;
   }
   return error instanceof Error ? error.message : fallback;

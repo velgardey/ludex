@@ -24,13 +24,13 @@ LUDEX_TEST_DATABASE_URL=postgresql://velgardey@127.0.0.1:55432/ludex_test?sslmod
 go vet ./...
 ```
 
-Suites create independent schemas and drop only those test schemas. Production should use TLS-verified Postgres, a restricted runtime role, separate migrations, private secrets and a real invitation value.
+Suites create independent schemas and drop only those test schemas. Production should use TLS-verified Postgres, a restricted runtime role, separate migrations and private secrets.
 
 ## AI configuration
 
-Fill the ignored Go env `LUDEX_AZURE_OPENAI_API_KEY`, the three deployment-specific rates and `LUDEX_AI_ENABLED=true` before a live call. The Go entrypoint enforces this explicit opt-in in addition to pricing/cap checks. Deployments remain `gpt-6-luna` and `text-embedding-3-large` at the user-selected endpoint. Until configured, own-library/catalog retrieval remains clearly marked as a structured fallback; it is not a model answer.
+Fill the ignored Go env `LUDEX_AZURE_OPENAI_API_KEY` and `LUDEX_AI_ENABLED=true` before a live call. The Go entrypoint enforces this explicit opt-in. Deployments remain `gpt-6-luna` and `text-embedding-3-large` at the user-selected endpoint. Until configured, own-library/catalog retrieval remains clearly marked as a structured fallback; it is not a model answer.
 
-Cloud credentials are not copied from Codex keyring. Every model action is a stored proposal requiring confirmation and revalidation through the ordinary progress command path. Rates must cover billed output/reasoning tokens. Unknown provider failures retain reservations for reconciliation rather than assuming a free failed call. Local fixtures verify parsing and boundaries; fixture success is not a live Azure validation.
+Cloud credentials are not copied from Codex keyring. Every model action is a stored proposal requiring confirmation and revalidation through the ordinary progress command path. Configure provider limits in Azure. Local fixtures verify parsing and boundaries; fixture success is not a live Azure validation.
 
 ## Production startup and probes
 
@@ -38,7 +38,7 @@ The Go image sets `LUDEX_ENV=production`. Set this explicitly when running the b
 
 - Set `DATABASE_URL` for the restricted runtime role. Use `sslmode=verify-full` with a trusted CA for remote PostgreSQL. Production rejects plaintext remote connections and configurations with plaintext fallbacks, including the pgx default `prefer`. The compatibility mode `require` permits encryption without hostname verification. Loopback and Unix socket connections remain supported for a trusted local proxy that secures the upstream connection.
 - Run `migrate` with a separate migration role via `DIRECT_URL` and `LUDEX_ALLOW_MIGRATIONS=true` after review. Keep those settings out of the API and worker. Grant the runtime role SELECT on `ludex_schema_migrations` alongside application table permissions.
-- For `serve`, configure `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_WEB_CLIENT_SECRET`, and the exact registered `GOOGLE_REDIRECT_URI` such as `https://api.example.org/api/auth/google/callback`. Set `LUDEX_WEB_ORIGIN` to the web origin, such as `https://app.example.org`, and include it in the comma-separated HTTPS list `LUDEX_CORS_ORIGINS`. Use same-site HTTPS hosts for the app and API so browsers send the Lax session cookie. Configure a private `LUDEX_LOCAL_INVITE` before admitting new users. An empty value closes registration.
+- For `serve`, configure `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_WEB_CLIENT_SECRET`, and the exact registered `GOOGLE_REDIRECT_URI` such as `https://api.example.org/api/auth/google/callback`. Set `LUDEX_WEB_ORIGIN` to the web origin, such as `https://app.example.org`, and include it in the comma-separated HTTPS list `LUDEX_CORS_ORIGINS`. Use same-site HTTPS hosts for the app and API so browsers send the Lax session cookie. Google creates the journal on first sign-in.
 - Store a dedicated 32-byte random value encoded as 64 hex characters in `LUDEX_CURSOR_SIGNING_KEY`. Use the same value across replicas and revisions. When omitted, feed pagination cursors expire on restart or when routed to another instance. Rotation invalidates existing cursors.
 - Before scaling behind ingress, check per-client throttling. The current API and native login limits use the TCP peer address, so clients sharing a proxy may share the same quota.
 - Use `GET /api/health` for readiness. It returns 503 when PostgreSQL is unreachable or any migration required by the binary is missing, with a two-second database timeout. Use a TCP liveness probe on the listening port so a database outage does not trigger restart loops. Verify a 200 response after migration and before routing traffic.
@@ -64,7 +64,7 @@ Keep logs free of bearer/provider tokens, database URLs, query-string keys and p
 
 7 October implementation: Go/Postgres persistence, direct Google web/native handoff (fixture validated), permission-aware social/progress/showcase, account export/deletion, imports with durable worker/per-row recovery, browser-capture confirmation, shared plans/scoped discussion/inbox, and saved companion fallback. Live TMDB movie and IGDB game search were checked; Game of Thrones details returned 73 ordered episodes. Occasional provider transport resets are possible; core panels refresh independently of catalog failures.
 
-Azure Responses/embedding integration is tested with bounded provider fixtures, citations, action replay, budget contention and user consent. No live Azure model call has occurred because the app key and model rates remain unset. Context consent defaults false. Resetting a conversation clears messages/proposals/embedding cache while keeping daily/monthly allowance ledgers.
+Azure Responses/embedding integration is tested with bounded provider fixtures, citations, action replay, request limits and user consent. Context consent defaults off. Resetting a conversation clears its messages, proposals and embedding cache. Set provider limits in Azure.
 
 The unpacked browser extension has capture code and a review endpoint. Production pairing/account-source verification, continuous Steam achievements/Trakt/RetroAchievements sync, presence expiry, Android FCM push and store distribution remain integration work. The current Steam pilot is manual SteamID library preview (100 entries/page), with explicit review, no verified linked account and no achievements.
 

@@ -35,20 +35,11 @@ type LibraryRecord struct {
 }
 
 type Limits struct {
-	// Costs use integer micro-USD per million tokens, supplied from current
-	// deployment pricing. Zero rates or zero caps disable paid calls.
-	UserDailyMicros                 int64
-	SharedDailyMicros               int64
-	ResponsesInputMicrosPerMillion  int64
-	ResponsesOutputMicrosPerMillion int64
-	EmbeddingMicrosPerMillion       int64
-	MonthlyResponsesPerUser         int
-	MonthlyBudgetMicros             int64
-	MaxContextTokens                int
-	MaxOutputTokens                 int
-	MaxConcurrentRequests           int
-	RequestsPerMinute               int
-	MaxLibraryRecords               int
+	MaxContextTokens      int
+	MaxOutputTokens       int
+	MaxConcurrentRequests int
+	RequestsPerMinute     int
+	MaxLibraryRecords     int
 }
 
 type Config struct {
@@ -69,12 +60,6 @@ type Config struct {
 	MaxHistoryMessages int
 	MaxInputCharacters int
 	RequestTimeout     time.Duration
-}
-
-type Allowance struct {
-	Remaining float64 `json:"remaining"`
-	Limit     float64 `json:"limit"`
-	ResetsAt  string  `json:"resetsAt,omitempty"`
 }
 
 type Citation struct {
@@ -104,17 +89,15 @@ type Message struct {
 }
 
 type StateResponse struct {
-	Status       string     `json:"status"`
-	CloudConsent bool       `json:"cloudConsent"`
-	Allowance    *Allowance `json:"allowance"`
-	Messages     []Message  `json:"messages"`
+	Status       string    `json:"status"`
+	CloudConsent bool      `json:"cloudConsent"`
+	Messages     []Message `json:"messages"`
 }
 
 type SendResponse struct {
-	Status           string     `json:"status"`
-	Message          Message    `json:"message"`
-	AssistantMessage Message    `json:"assistantMessage"`
-	Allowance        *Allowance `json:"allowance"`
+	Status           string  `json:"status"`
+	Message          Message `json:"message"`
+	AssistantMessage Message `json:"assistantMessage"`
 }
 
 type ErrorEnvelope struct {

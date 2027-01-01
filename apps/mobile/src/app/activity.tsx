@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { randomUUID } from "expo-crypto";
 import { Button, Text, TextInput } from "react-native-paper";
@@ -13,6 +13,7 @@ export default function ActivityScreen() {
   const [activity, setActivity] = useState<Activity | null>(null);
   const [replies, setReplies] = useState<Reply[]>([]);
   const [text, setText] = useState("");
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const load = () =>
     Promise.all([
@@ -21,10 +22,13 @@ export default function ActivityScreen() {
     ]);
   useEffect(() => {
     if (preview) {
+      setLoading(false);
       setActivity(preview.feed.items.find((a) => a.id === id) ?? null);
       return;
     }
-    load().catch((e) => setNotice(String(e)));
+    load()
+      .catch((e) => setNotice(String(e)))
+      .finally(() => setLoading(false));
   }, [id]);
   return (
     <ScrollView
@@ -37,15 +41,19 @@ export default function ActivityScreen() {
       {activity ? (
         <SessionSpread activity={activity} />
       ) : (
-        <Text>Activity is unavailable to this viewer.</Text>
+        <Text>
+          {loading ? "Opening conversation…" : "This activity is unavailable."}
+        </Text>
       )}
       {replies.map((r) => (
-        <Text key={r.id} style={{ marginVertical: 14 }}>
-          {r.author.displayName}:{" "}
-          {r.detailHidden ? "Spoiler reply concealed" : r.text}
-        </Text>
+        <View key={r.id} style={styles.glass}>
+          <Text variant="titleSmall">{r.author.displayName}</Text>
+          <Text selectable>
+            {r.detailHidden ? "Spoiler reply concealed" : r.text}
+          </Text>
+        </View>
       ))}
-      {session && !preview ? (
+      {activity && session && !preview ? (
         <>
           <TextInput
             multiline

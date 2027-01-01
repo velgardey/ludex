@@ -6,8 +6,7 @@ import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { Button, Text, TextInput, Switch, Divider } from "react-native-paper";
 import { useLudex } from "../state";
-import { styles } from "../ui";
-import { display } from "../theme";
+import { ScriptHeading, styles } from "../ui";
 export default function Settings() {
   const {
     session,
@@ -45,82 +44,84 @@ export default function Settings() {
         { paddingTop: 24, paddingBottom: 44 },
       ]}
     >
-      <Text
-        variant="headlineMedium"
-        style={[
-          display,
-          {
-            fontSize: 29,
-            lineHeight: 36,
-            textAlign: "center",
-            marginBottom: 20,
-          },
-        ]}
-      >
-        Your journal. Your choices.
-      </Text>
+      <ScriptHeading text="Your journal" />
       {!session ? (
         <Button mode="contained" onPress={() => router.push("/auth")}>
           Sign in
         </Button>
       ) : (
         <>
-          <Text variant="titleMedium">{session.user.displayName}</Text>
-          <Button icon="connection" onPress={() => router.push("/connections")}>
-            Connections & imports
-          </Button>
-          <Button icon="calendar-star" onPress={() => router.push("/plans")}>
-            Shared watch & play plans
-          </Button>
-          {session.user.roles.includes("moderator") ? (
-            <Button onPress={() => router.push("/moderation")}>
-              Open moderation reports
+          <View style={styles.glass}>
+            <Text variant="titleMedium">{session.user.displayName}</Text>
+            <Button
+              icon="creation-outline"
+              onPress={() => router.push("/companion")}
+            >
+              Chat and log with Luna
             </Button>
-          ) : null}
-          <Text style={styles.metadata}>
-            Ludex session · expires{" "}
-            {new Date(session.expiresAt).toLocaleDateString()}
-          </Text>
-          <Divider style={{ marginVertical: 24 }} />
-          <TextInput
-            label="Region (ISO country code)"
-            value={region}
-            onChangeText={setRegion}
-            maxLength={2}
-            style={styles.input}
-          />
-          <TextInput
-            label="Time zone"
-            value={zone}
-            onChangeText={setZone}
-            style={styles.input}
-          />
-          <Button
-            mode="outlined"
-            disabled={busy}
-            onPress={() =>
-              act(() => saveSettings({ ...settings, region, timeZone: zone }))
-            }
-          >
-            Save region & time zone
-          </Button>
-          {[
-            ["lowData", "Low-data images"],
-            ["reducedMotion", "Reduce motion"],
-            ["haptics", "Haptic feedback"],
-          ].map(([key, label]) => (
-            <View key={key} style={[styles.row, { marginVertical: 16 }]}>
-              <Text style={{ flex: 1 }}>{label}</Text>
-              <Switch
-                value={Boolean(settings[key])}
-                onValueChange={(v) =>
-                  act(() => saveSettings({ ...settings, [key]: v }))
-                }
-              />
-            </View>
-          ))}
-          <Divider style={{ marginVertical: 24 }} />
-          <Text variant="titleLarge">Pending sync</Text>
+            <Button
+              icon="connection"
+              onPress={() => router.push("/connections")}
+            >
+              Connections & imports
+            </Button>
+            <Button icon="calendar-star" onPress={() => router.push("/plans")}>
+              Shared watch & play plans
+            </Button>
+            {session.user.roles.includes("moderator") ? (
+              <Button onPress={() => router.push("/moderation")}>
+                Open moderation reports
+              </Button>
+            ) : null}
+            <Text style={styles.metadata}>
+              Ludex session · expires{" "}
+              {new Date(session.expiresAt).toLocaleDateString()}
+            </Text>
+          </View>
+          <View style={styles.glass}>
+            <TextInput
+              label="Region (two letters)"
+              autoCapitalize="characters"
+              value={region}
+              onChangeText={(text) => setRegion(text.toUpperCase())}
+              maxLength={2}
+              style={styles.input}
+            />
+            <TextInput
+              label="Time zone"
+              value={zone}
+              onChangeText={setZone}
+              style={styles.input}
+            />
+            <Button
+              mode="outlined"
+              disabled={busy || !/^[A-Z]{2}$/.test(region) || !zone.trim()}
+              onPress={() =>
+                act(() =>
+                  saveSettings({ ...settings, region, timeZone: zone.trim() }),
+                )
+              }
+            >
+              Save region & time zone
+            </Button>
+            {[
+              ["lowData", "Low-data images"],
+              ["reducedMotion", "Reduce motion"],
+              ["haptics", "Haptic feedback"],
+            ].map(([key, label]) => (
+              <View key={key} style={[styles.row, { marginVertical: 4 }]}>
+                <Text style={{ flex: 1 }}>{label}</Text>
+                <Switch
+                  accessibilityLabel={label}
+                  value={Boolean(settings[key])}
+                  onValueChange={(v) =>
+                    act(() => saveSettings({ ...settings, [key]: v }))
+                  }
+                />
+              </View>
+            ))}
+          </View>
+          <ScriptHeading text="Sync" />
           <Text style={styles.metadata}>
             Only your own journal actions and drafts are stored offline.
             Restricted feed detail stays in memory.
@@ -210,7 +211,7 @@ export default function Settings() {
             Undo last synced progress log
           </Button>
           <Divider style={{ marginVertical: 24 }} />
-          <Text variant="titleLarge">Data ownership</Text>
+          <ScriptHeading text="Your data" />
           <Button
             disabled={busy}
             icon="download"
@@ -303,8 +304,8 @@ export default function Settings() {
         </>
       )}
       <Text style={[styles.metadata, { marginTop: 30 }]}>
-        Imports and browser captures always wait for review. Cloud companion
-        replies use a capped allowance when the service is configured.
+        Imports and browser captures always wait for review. You can turn Luna’s
+        cloud replies off at any time.
       </Text>
     </ScrollView>
   );

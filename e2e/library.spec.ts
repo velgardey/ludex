@@ -10,7 +10,6 @@ test("library learns from a completion, filters unrated work and remembers the v
       email: `library-${crypto.randomUUID()}@example.test`,
       password: crypto.randomUUID(),
       displayName: "Library Tester",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(signup.ok()).toBeTruthy();
@@ -91,7 +90,6 @@ test("logging a series resolves episodes missing from the search summary", async
       email: `series-${crypto.randomUUID()}@example.test`,
       password: crypto.randomUUID(),
       displayName: "Series Tester",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(signup.ok()).toBeTruthy();
@@ -140,7 +138,6 @@ test("backdated game sessions and movie rewatches survive reload without sending
       email: `history-${crypto.randomUUID()}@example.test`,
       password: crypto.randomUUID(),
       displayName: "History Tester",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(signup.ok()).toBeTruthy();

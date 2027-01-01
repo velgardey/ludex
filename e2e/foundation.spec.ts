@@ -12,7 +12,6 @@ test("real journal collections, review drafts, public social flow and persistent
         email: `${name.toLowerCase()}-${suffix}@example.test`,
         password: "Testing-Journal-2026",
         displayName: `${name} ${suffix}`,
-        inviteCode: "LUDEX-LOCAL-BETA",
       },
     });
     expect(r.ok()).toBeTruthy();

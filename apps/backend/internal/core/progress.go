@@ -15,6 +15,10 @@ import (
 )
 
 func (a *App) loadLibrary(ctx context.Context, userID string) ([]LibraryItem, error) {
+	return a.readLibrary(ctx, userID, false)
+}
+
+func (a *App) readLibrary(ctx context.Context, userID string, cards bool) ([]LibraryItem, error) {
 	if a.db == nil {
 		return nil, problem(503, "database-unavailable")
 	}
@@ -24,9 +28,14 @@ func (a *App) loadLibrary(ctx context.Context, userID string) ([]LibraryItem, er
 		       ARRAY(SELECT provider_game_id || ':' || achievement_id || ':' || mode
 		             FROM game_achievements
 		             WHERE user_id=e.user_id AND title_id=e.title_id
-		             ORDER BY provider_game_id, achievement_id, mode)
+		             ORDER BY provider_game_id, achievement_id, mode),
+			 CASE WHEN $2 THEN jsonb_strip_nulls(jsonb_build_object(
+			    'id', t.id, 'title', t.title, 'media', t.media, 'providerIds', t.provider_ids,
+			    'year', t.body->'year', 'artwork', t.body->'artwork', 'backdrop', t.body->'backdrop',
+			    'genres', t.body->'genres', 'rating', t.body->'rating', 'platform', t.body->'platform'
+			 )) END
 		FROM library_entries e JOIN titles t ON t.id=e.title_id
-		WHERE e.user_id=$1 ORDER BY e.updated_at DESC, e.title_id`, userID)
+		WHERE e.user_id=$1 ORDER BY e.updated_at DESC, e.title_id`, userID, cards)
 	if err != nil {
 		return nil, fmt.Errorf("read library: %w", err)
 	}
@@ -35,7 +44,7 @@ func (a *App) loadLibrary(ctx context.Context, userID string) ([]LibraryItem, er
 		var item LibraryItem
 		var playedOn *string
 		var emulator *string
-		if err := rows.Scan(&item.TitleID, &item.Version, &item.State, &item.Rating, &item.Liked, &item.Note, &item.Owned, &item.Archived, &playedOn, &emulator, &item.UpdatedAt, &item.Title, &item.Media, &item.AchievementIDs); err != nil {
+		if err := rows.Scan(&item.TitleID, &item.Version, &item.State, &item.Rating, &item.Liked, &item.Note, &item.Owned, &item.Archived, &playedOn, &emulator, &item.UpdatedAt, &item.Title, &item.Media, &item.AchievementIDs, &item.Card); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan library entry: %w", err)
 		}
@@ -106,10 +115,6 @@ func (a *App) loadLibraryRuns(ctx context.Context, userID string, items []Librar
 		return fmt.Errorf("iterate runs: %w", err)
 	}
 	return nil
-}
-
-func (a *App) readLibrary(ctx context.Context, userID string) ([]LibraryItem, error) {
-	return a.loadLibrary(ctx, userID)
 }
 
 func (a *App) applyProgress(ctx context.Context, principal Principal, command ProgressCommand) (CommandResult, error) {

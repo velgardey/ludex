@@ -10,7 +10,6 @@ test("follows do not grant friend progress; accepted request grants it and block
         email: `${name}-${Date.now()}@example.test`,
         password: "Testing-Journal-2026",
         displayName: name,
-        inviteCode: "LUDEX-LOCAL-BETA",
       },
     });
     expect(r.ok()).toBeTruthy();

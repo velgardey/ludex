@@ -85,7 +85,6 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if path == "/auth/signup" {
 		var input struct {
-			InviteCode  string `json:"inviteCode"`
 			Email       string `json:"email"`
 			Password    string `json:"password"`
 			DisplayName string `json:"displayName"`
@@ -147,7 +146,6 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			IDToken     string `json:"idToken"`
 			ChallengeID string `json:"challengeId"`
-			InviteCode  string `json:"inviteCode"`
 		}
 		if err := decodeBody(body, &input); err != nil {
 			writeProblem(w, err)
@@ -364,7 +362,7 @@ func (a *App) handleCoreRoute(ctx context.Context, r *http.Request, path string,
 		return a.journal(ctx, principal.UserID, r.URL.Query().Get("year"))
 	case "/library":
 		if r.Method == http.MethodGet {
-			return a.readLibrary(ctx, principal.UserID)
+			return a.readLibrary(ctx, principal.UserID, r.URL.Query().Get("include") == "cards")
 		}
 	case "/progress":
 		var command ProgressCommand

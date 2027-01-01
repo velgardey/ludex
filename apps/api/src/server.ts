@@ -22,7 +22,6 @@ export async function startServer(
   const app = await createApplication(repo, {
     auth: {
       mode: authMode,
-      inviteCode: process.env.LUDEX_LOCAL_INVITE ?? "LUDEX-LOCAL-BETA",
       issuer: process.env.OIDC_ISSUER,
       audience: process.env.OIDC_AUDIENCE,
       jwksUrl: process.env.OIDC_JWKS_URL,

@@ -13,7 +13,7 @@ paths:
       operationId: assistantState
       responses:
         '200':
-          description: Persisted conversation and allowance
+          description: Persisted conversation and cloud consent
           content:
             application/json:
               schema:
@@ -34,7 +34,7 @@ paths:
       responses:
         '200': {description: Persisted model answer or explicitly labeled structured fallback}
         '409': {description: Request ID payload conflict}
-        '429': {description: Rate or allowance limit}
+        '429': {description: Rate limit}
   /assistant/actions/{id}/confirm:
     post:
       operationId: confirmAssistantAction
@@ -98,12 +98,6 @@ components:
       properties:
         status: {type: string}
         cloudConsent: {type: boolean}
-        allowance:
-          type: [object, 'null']
-          properties:
-            remaining: {type: number}
-            limit: {type: number}
-            resetsAt: {type: string}
         messages:
           type: array
           items:

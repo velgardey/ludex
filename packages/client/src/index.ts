@@ -93,7 +93,6 @@ export class LudexClient {
     return data as T;
   }
   async signup(input: {
-    inviteCode: string;
     email: string;
     password: string;
     displayName: string;
@@ -134,8 +133,8 @@ export class LudexClient {
   getTitle(id: string): Promise<CatalogHit> {
     return this.request(`/catalog/title?id=${encodeURIComponent(id)}`);
   }
-  readLibrary(): Promise<LibraryItem[]> {
-    return this.request("/library");
+  readLibrary(includeCards = false): Promise<(LibraryItem & { card?: CatalogHit })[]> {
+    return this.request(includeCards ? "/library?include=cards" : "/library");
   }
   readJournal(year: number | "unknown"): Promise<JournalEntry[]> {
     return this.request(`/journal?year=${year}`);

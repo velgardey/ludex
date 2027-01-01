@@ -62,9 +62,8 @@ type Context = {
     email: string,
     password: string,
     name: string,
-    invite: string,
   ) => Promise<void>;
-  googleLogin: (invite: string) => Promise<void>;
+  googleLogin: () => Promise<void>;
   logout: () => Promise<void>;
   loadPreview: () => Promise<void>;
   refresh: (replace?: boolean) => Promise<void>;
@@ -189,27 +188,27 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
       const owner = session.user.id;
       const requestedFeed = currentFeed.current;
       try {
-        const [titles, items, page, profile, prefs] = await Promise.all([
+        const [titles, entries, page, profile, prefs] = await Promise.all([
           client.searchCatalog({ region: String(settings.region ?? "US") }),
-          client.readLibrary(),
+          client.readLibrary(true),
           client.readFeed({ limit: 20, filter: requestedFeed.filter }),
           client.readShowcase(owner),
           client.getSettings(),
         ]);
         if (identity.current !== session) return;
-        const missing = items.filter(
-          (entry) => !titles.some((t) => t.id === entry.titleId),
-        );
-        const resolved = await Promise.allSettled(
-          missing.map((entry) => client.getTitle(entry.titleId)),
-        );
+        const known = new Map(titles.map(t => [t.id, t]));
+        const items = entries.map(({card, ...entry}) => {
+          if (card && !known.has(entry.titleId)) known.set(entry.titleId, card);
+          return entry;
+        });
+        // Older servers can still return bare IDs.
+        const missing = items.filter(entry => !known.has(entry.titleId));
+        const resolved = await Promise.allSettled(missing.map(entry => client.getTitle(entry.titleId)));
         if (identity.current !== session) return;
-        const allTitles = [
-          ...titles,
-          ...resolved.flatMap((r) =>
-            r.status === "fulfilled" ? [r.value] : [],
-          ),
-        ];
+        for (const result of resolved) {
+          if (result.status === "fulfilled") known.set(result.value.id, result.value);
+        }
+        const allTitles = Array.from(known.values());
         setCatalog(allTitles);
         setLibrary(items);
         setShowcase(profile);
@@ -326,18 +325,16 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     email: string,
     password: string,
     name: string,
-    invite: string,
   ) => {
     const s = await client.signup({
       email,
       password,
       displayName: name,
-      inviteCode: invite,
     });
     await persistSession(s);
     await attach(s);
   };
-  const googleLogin = async (invite: string) => {
+  const googleLogin = async () => {
     const bytes = await Crypto.getRandomBytesAsync(32);
     const verifier = Array.from(bytes, (b) =>
       b.toString(16).padStart(2, "0"),
@@ -351,7 +348,7 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     );
     const start = await client.request<{ url: string; state: string }>(
       "/auth/google/native/start",
-      { inviteCode: invite, codeChallenge: challenge },
+      { codeChallenge: challenge },
       "POST",
     );
     const result = await WebBrowser.openAuthSessionAsync(
@@ -386,14 +383,20 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     await closeRef.current?.();
     closeRef.current = null;
   };
-  const loadPreview = async () => {
+  const loadPreview = useCallback(async () => {
     const titles = await client.searchCatalog();
     if (identity.current) return;
     setCatalog(titles);
     setPreview(null);
     setFeed(emptyFeed);
     setShowcase(null);
-  };
+  }, [client]);
+  useEffect(() => {
+    if (!ready || session) return;
+    void loadPreview().catch(() => {
+      if (!identity.current) setNotice("Could not load previews. Pull down to retry.");
+    });
+  }, [ready, session, loadPreview]);
   const queue = async (
     kind: "progress" | "library",
     command: ProgressCommand | LibraryEditCommand,

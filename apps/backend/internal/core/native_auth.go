@@ -18,7 +18,6 @@ import (
 const nativeAuthLimit = 12
 
 type nativeGoogleStartInput struct {
-	InviteCode    string `json:"inviteCode"`
 	CodeChallenge string `json:"codeChallenge"`
 }
 
@@ -49,11 +48,7 @@ func (a *App) startNativeBrowserGoogle(ctx context.Context, request *http.Reques
 	if err != nil {
 		return nativeGoogleStartResult{}, fmt.Errorf("generate native oauth nonce: %w", err)
 	}
-	var inviteHash any
-	if input.InviteCode != "" {
-		inviteHash = tokenHash(input.InviteCode)
-	}
-	_, err = a.db.Exec(ctx, `INSERT INTO oauth_states(state_hash,nonce,code_verifier,invite_code_hash,client_kind,redirect_uri,expires_at,app_code_challenge) VALUES($1,$2,$3,$4,'native-browser',$5,now()+interval '10 minutes',$6)`, tokenHash(state), nonce, serverVerifier, inviteHash, a.cfg.RedirectURI, input.CodeChallenge)
+	_, err = a.db.Exec(ctx, `INSERT INTO oauth_states(state_hash,nonce,code_verifier,client_kind,redirect_uri,expires_at,app_code_challenge) VALUES($1,$2,$3,'native-browser',$4,now()+interval '10 minutes',$5)`, tokenHash(state), nonce, serverVerifier, a.cfg.RedirectURI, input.CodeChallenge)
 	if err != nil {
 		return nativeGoogleStartResult{}, fmt.Errorf("store native oauth state: %w", err)
 	}
@@ -115,7 +110,7 @@ func (a *App) exchangeNativeBrowserHandoff(ctx context.Context, code, codeVerifi
 	return session, nil
 }
 
-func (a *App) createNativeBrowserHandoff(ctx context.Context, claims googleClaims, inviteCode, appChallenge string) (string, error) {
+func (a *App) createNativeBrowserHandoff(ctx context.Context, claims googleClaims, appChallenge string) (string, error) {
 	code, err := randomToken(32)
 	if err != nil {
 		return "", fmt.Errorf("generate native handoff: %w", err)
@@ -125,10 +120,7 @@ func (a *App) createNativeBrowserHandoff(ctx context.Context, claims googleClaim
 		return "", fmt.Errorf("begin native google account: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7482415)`); err != nil {
-		return "", fmt.Errorf("lock signup cohort: %w", err)
-	}
-	user, err := a.googleUserTx(ctx, tx, claims, inviteCode)
+	user, err := a.googleUserTx(ctx, tx, claims)
 	if err != nil {
 		return "", err
 	}

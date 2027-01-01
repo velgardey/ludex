@@ -59,7 +59,7 @@ app.http("ludex-api", {
         status: 503,
         jsonBody: {
           code: "service-not-configured",
-          message: "The backend is not configured for invitations.",
+          message: "The backend is not configured.",
         },
       };
     }

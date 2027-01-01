@@ -7,6 +7,10 @@ import { Page, Empty, styles } from "../../ui";
 import { colors } from "../../theme";
 import { ProfileView } from "../../features/profile/ProfileView";
 export default function Profile() {
+  const { session } = useLudex();
+  return <MyProfile key={session?.user.id ?? "guest"} />;
+}
+function MyProfile() {
   const { session, preview, showcase, catalog, refresh, client, setNotice } =
     useLudex();
   const [viewer, setViewer] = useState(false);
@@ -14,21 +18,27 @@ export default function Profile() {
     import("@ludex/domain").Collection[]
   >([]);
   useEffect(() => {
+    let active = true;
     if (session)
       client
         .readCollections()
-        .then(setCollections)
-        .catch((e) => setNotice(String(e)));
-  }, [session]);
+        .then((rows) => {
+          if (active) setCollections(rows);
+        })
+        .catch((e) => {
+          if (active) setNotice(String(e));
+        });
+    return () => {
+      active = false;
+    };
+  }, [session, client, setNotice]);
   return (
-    <Page title="Profile" refresh={() => refresh()}>
+    <Page tab title="Profile" refresh={() => refresh()}>
       {session || preview ? (
         <>
           <View style={[styles.row, profileStyles.previewToggle]}>
             <View style={{ flex: 1 }}>
-              <Text variant="titleSmall">
-                Preview as a public viewer
-              </Text>
+              <Text variant="titleSmall">Preview as a public viewer</Text>
             </View>
             <Switch
               accessibilityLabel="Preview as a public viewer"
@@ -96,7 +106,7 @@ const profileStyles = {
     paddingHorizontal: 12,
     paddingVertical: 8,
     marginBottom: 20,
-    borderRadius: 6,
+    borderRadius: 19,
     borderWidth: 1,
     borderColor: colors.outline,
     backgroundColor: colors.surface,
@@ -104,9 +114,13 @@ const profileStyles = {
   collectionButton: {
     marginBottom: 9,
     alignSelf: "stretch" as const,
-    borderRadius: 6,
+    borderRadius: 19,
     borderColor: colors.outline,
   },
-  createButton: { alignSelf: "stretch" as const, marginTop: 12, borderRadius: 6 },
+  createButton: {
+    alignSelf: "stretch" as const,
+    marginTop: 12,
+    borderRadius: 19,
+  },
   settingsButton: { alignSelf: "center" as const, marginTop: 13 },
 };

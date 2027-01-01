@@ -27,27 +27,6 @@ type wireAction struct {
 	Command string `json:"command"`
 }
 
-type azureUsage struct {
-	InputTokens      int `json:"input_tokens"`
-	OutputTokens     int `json:"output_tokens"`
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-}
-
-func (u azureUsage) values() (int, int, error) {
-	input, output := u.InputTokens, u.OutputTokens
-	if input == 0 {
-		input = u.PromptTokens
-	}
-	if output == 0 {
-		output = u.CompletionTokens
-	}
-	if input < 0 || output < 0 || (input == 0 && output == 0) {
-		return 0, 0, errors.New("Azure response did not include usable token usage")
-	}
-	return input, output, nil
-}
-
 type azureResponseEnvelope struct {
 	OutputText string `json:"output_text"`
 	Output     []struct {
@@ -57,7 +36,6 @@ type azureResponseEnvelope struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"output"`
-	Usage azureUsage `json:"usage"`
 }
 
 type azureInputMessage struct {
@@ -96,10 +74,9 @@ type embeddingsEnvelope struct {
 		Index     int       `json:"index"`
 		Embedding []float64 `json:"embedding"`
 	} `json:"data"`
-	Usage azureUsage `json:"usage"`
 }
 
-func (s *Service) callResponses(ctx context.Context, userID, requestID, systemPrompt string, prior []Message, userText string) (wireReply, error) {
+func (s *Service) callResponses(ctx context.Context, systemPrompt string, prior []Message, userText string) (wireReply, error) {
 	input, err := makeResponsesInput(systemPrompt, prior, userText, s.cfg.Limits.MaxContextTokens)
 	if err != nil {
 		return wireReply{}, err
@@ -109,7 +86,7 @@ func (s *Service) callResponses(ctx context.Context, userID, requestID, systemPr
 	output.Format.Name = "ludex_companion_reply"
 	output.Format.Strict = true
 	output.Format.Schema = replySchema()
-	text, err := s.sendResponses(ctx, userID, requestID, input, output)
+	text, err := s.sendResponses(ctx, input, output)
 	if err != nil {
 		return wireReply{}, err
 	}
@@ -131,11 +108,7 @@ func (s *Service) callResponses(ctx context.Context, userID, requestID, systemPr
 	return reply, nil
 }
 
-func (s *Service) sendResponses(ctx context.Context, userID, requestID string, input []azureInputMessage, format *responseText) (string, error) {
-	reservationID, err := s.budget.reserve(ctx, userID, requestID, "responses", s.cfg.Limits.MaxContextTokens, s.cfg.Limits.MaxOutputTokens, s.cfg.Limits.ResponsesInputMicrosPerMillion, s.cfg.Limits.ResponsesOutputMicrosPerMillion)
-	if err != nil {
-		return "", err
-	}
+func (s *Service) sendResponses(ctx context.Context, input []azureInputMessage, format *responseText) (string, error) {
 	body := responsesRequest{
 		Model:           s.cfg.AzureDeployment,
 		Input:           input,
@@ -150,15 +123,6 @@ func (s *Service) sendResponses(ctx context.Context, userID, requestID string, i
 	}
 	var response azureResponseEnvelope
 	if err := s.azureJSON(ctx, "/responses", encoded, &response); err != nil {
-		// A timeout or transport failure may still have been billed. Keep the full
-		// reservation until the daily window rolls over.
-		return "", err
-	}
-	inputTokens, outputTokens, err := response.Usage.values()
-	if err != nil {
-		return "", err
-	}
-	if err := s.budget.finalize(ctx, reservationID, inputTokens, outputTokens, s.cfg.Limits.ResponsesInputMicrosPerMillion, s.cfg.Limits.ResponsesOutputMicrosPerMillion); err != nil {
 		return "", err
 	}
 	text := strings.TrimSpace(response.OutputText)
@@ -186,12 +150,9 @@ func (s *Service) sendResponses(ctx context.Context, userID, requestID string, i
 	return text, nil
 }
 
-func (s *Service) callEmbeddings(ctx context.Context, userID, requestID string, inputs []string) ([][]float64, error) {
+func (s *Service) callEmbeddings(ctx context.Context, inputs []string) ([][]float64, error) {
 	if len(inputs) == 0 || len(inputs) > s.cfg.Limits.MaxLibraryRecords+1 {
 		return nil, errors.New("invalid assistant embedding batch size")
-	}
-	if s.cfg.EmbeddingDeployment == "" || !s.budget.embeddingsEnabled() {
-		return nil, ErrAllowanceUnavailable
 	}
 	inputTokens := 0
 	for _, input := range inputs {
@@ -200,23 +161,12 @@ func (s *Service) callEmbeddings(ctx context.Context, userID, requestID string, 
 	if inputTokens <= 0 || inputTokens > s.cfg.Limits.MaxContextTokens {
 		return nil, errors.New("assistant embedding input exceeds configured context limit")
 	}
-	reservationID, err := s.budget.reserve(ctx, userID, requestID, "embeddings", inputTokens, 0, s.cfg.Limits.EmbeddingMicrosPerMillion, 0)
-	if err != nil {
-		return nil, err
-	}
 	encoded, err := json.Marshal(embeddingsRequest{Model: s.cfg.EmbeddingDeployment, Input: inputs, EncodingFormat: "float"})
 	if err != nil {
 		return nil, err
 	}
 	var response embeddingsEnvelope
 	if err := s.azureJSON(ctx, "/embeddings", encoded, &response); err != nil {
-		return nil, err
-	}
-	inputTokensUsed, _, err := response.Usage.values()
-	if err != nil {
-		return nil, err
-	}
-	if err := s.budget.finalize(ctx, reservationID, inputTokensUsed, 0, s.cfg.Limits.EmbeddingMicrosPerMillion, 0); err != nil {
 		return nil, err
 	}
 	if len(response.Data) != len(inputs) {
@@ -280,6 +230,9 @@ func azureEndpoint(base, suffix string) (string, error) {
 		return "", errors.New("Azure endpoint must use HTTPS")
 	}
 	path := strings.TrimRight(parsed.Path, "/")
+	if path == "" && (strings.HasSuffix(parsed.Hostname(), ".openai.azure.com") || strings.HasSuffix(parsed.Hostname(), ".services.ai.azure.com")) {
+		path = "/openai/v1"
+	}
 	trimmed := strings.TrimLeft(suffix, "/")
 	if !strings.HasSuffix(path, "/"+trimmed) {
 		path += "/" + trimmed

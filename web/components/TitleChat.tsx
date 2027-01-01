@@ -89,8 +89,7 @@ function Conversation({client, title, threads, update}: {
       setDraft(text);
       const code = e instanceof LudexError ? e.code : "";
       if (code === "cloud-consent-required") setStatus({...status, cloudConsent:false});
-      setError(code === "allowance-exhausted" ? "You’ve reached your chat limit. Try again after it resets."
-        : code === "assistant-context-too-long" ? "Please shorten your message and try again."
+      setError(code === "assistant-context-too-long" ? "Please shorten your message and try again."
         : code === "rate-limited" || code === "assistant-busy" ? "Give it a moment before sending again."
         : "Luna couldn’t reply. Your message is here to retry.");
     } finally { setPending(""); }
@@ -109,7 +108,7 @@ function Conversation({client, title, threads, update}: {
     </div>
     {!status && !error && <p role="status">Checking chat settings…</p>}
     {status && status.status !== "ready" && <p role="status">
-      {status.status === "allowance-exhausted" ? "You’ve used this month’s replies." : "Cloud replies are unavailable right now."}
+      Cloud replies are unavailable right now.
     </p>}
     {status?.status === "ready" && !status.cloudConsent && <div className={styles.consent}>
       <LunaMark />

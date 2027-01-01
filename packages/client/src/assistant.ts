@@ -1,11 +1,5 @@
 export type AssistantStatus =
-  "ready" | "unconfigured" | "allowance-exhausted" | "disabled" | (string & {});
-
-export type AssistantAllowance = {
-  remaining: number;
-  limit: number;
-  resetsAt?: string;
-};
+  "ready" | "unconfigured" | "disabled" | (string & {});
 
 export type AssistantCitation = {
   id: string;
@@ -36,8 +30,13 @@ export type AssistantMessage = {
 export type AssistantState = {
   status: AssistantStatus;
   cloudConsent?: boolean;
-  allowance?: AssistantAllowance | null;
   messages: AssistantMessage[];
+};
+
+export type AssistantReply = {
+  status: AssistantStatus;
+  message?: AssistantMessage;
+  assistantMessage?: AssistantMessage;
 };
 
 export type AssistantRequest = {
@@ -51,14 +50,14 @@ export function createAssistantClient(requester: AssistantRequest) {
         .request("/assistant/state")
         .then((state) => state as AssistantState);
     },
-    async sendMessage(text: string, requestId: string): Promise<unknown> {
+    async sendMessage(text: string, requestId: string): Promise<AssistantReply> {
       if (!text.trim()) throw new Error("An assistant message is required.");
       if (!requestId.trim())
         throw new Error("An assistant request ID is required.");
-      return await requester.request("/assistant/messages", {
+      return requester.request("/assistant/messages", {
         text,
         requestId,
-      });
+      }) as Promise<AssistantReply>;
     },
     confirmAction(actionId: string, rating?: number): Promise<unknown> {
       return requester.request(

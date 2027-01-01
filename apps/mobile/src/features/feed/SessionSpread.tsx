@@ -136,6 +136,19 @@ export function SessionSpread({ activity }: { activity: Activity }) {
         >
           {a.replyCount ? replies : "Reply"}
         </Button>
+        {!hidden && (
+          <Button
+            compact
+            icon="plus"
+            contentStyle={{ minHeight: 48 }}
+            accessibilityLabel={`Log ${a.title.title}`}
+            onPress={() =>
+              router.push({ pathname: "/log", params: { id: a.titleId } })
+            }
+          >
+            Log
+          </Button>
+        )}
       </View>
     </View>
   );
@@ -143,11 +156,14 @@ export function SessionSpread({ activity }: { activity: Activity }) {
 
 const cardStyles = StyleSheet.create({
   card: {
-    marginBottom: 20,
-    paddingBottom: 13,
-    borderBottomWidth: 1,
-    borderColor: colors.outline,
-    backgroundColor: "transparent",
+    marginBottom: 16,
+    padding: 12,
+    paddingBottom: 4,
+    borderWidth: 1,
+    borderRadius: 28,
+    borderColor: "#EDD1FF26",
+    borderTopColor: "#FFE8FF59",
+    backgroundColor: "#32203CD9",
   },
   author: { minHeight: 48, marginBottom: 10 },
   authorName: { ...type.title },
@@ -198,6 +214,6 @@ const cardStyles = StyleSheet.create({
     paddingTop: 3,
     borderTopWidth: 1,
     borderColor: colors.outline,
-    gap: 20,
+    gap: 8,
   },
 });

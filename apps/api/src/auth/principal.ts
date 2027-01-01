@@ -20,12 +20,10 @@ import {
 } from "../../../../packages/contracts/src/index.ts";
 export type AuthOptions = {
   mode: "local" | "oidc";
-  inviteCode?: string;
   issuer?: string;
   audience?: string;
   jwksUrl?: string;
   moderatorEmails?: string[];
-  maxAccounts?: number;
 };
 type Account = {
   user: User;
@@ -54,25 +52,10 @@ export class AuthService {
         "Use the configured identity provider.",
       );
     const input = signupSchema.parse(raw);
-    if (
-      !this.options.inviteCode ||
-      !timingSafeEqual(
-        hashBuffer(input.inviteCode),
-        hashBuffer(this.options.inviteCode),
-      )
-    )
-      throw new ApiError(
-        403,
-        "invitation-required",
-        "A valid invitation is required.",
-      );
     const email = input.email.toLowerCase();
     const emailKey = `email:${hash(email)}`;
     if (await this.repo.read("social", emailKey))
       throw new ApiError(409, "email-in-use");
-    const users = await this.repo.list("social", "account:");
-    if (users.length >= (this.options.maxAccounts ?? 100))
-      throw new ApiError(403, "cohort-full");
     const user: User = {
       id: randomUUID(),
       displayName: input.displayName,
@@ -88,12 +71,6 @@ export class AuthService {
       disabled: false,
       createdAt: new Date().toISOString(),
     };
-    const quota = await this.repo.read("social", "invitation-quota");
-    const count = Number(
-      (quota?.body as { count?: number } | undefined)?.count ?? users.length,
-    );
-    if (count >= (this.options.maxAccounts ?? 100))
-      throw new ApiError(403, "cohort-full");
     const ops: Operation[] = [
       {
         kind: "create",
@@ -107,16 +84,6 @@ export class AuthService {
         kind: "create",
         value: stored("social", `profile:${user.id}`, publicUser(user)),
       },
-      quota
-        ? {
-            kind: "replace",
-            value: stored("social", "invitation-quota", { count: count + 1 }),
-            expectedEtag: quota.etag,
-          }
-        : {
-            kind: "create",
-            value: stored("social", "invitation-quota", { count: count + 1 }),
-          },
     ];
     if ((await this.repo.transact("social", ops)) === "conflict")
       throw new ApiError(409, "signup-conflict", "Please try again.");
@@ -186,12 +153,10 @@ export class AuthService {
           algorithms: ["RS256"],
           requiredClaims: ["sub", "exp", "iat"],
         });
-        const binding = await this.repo.read(
-          "social",
-          `oidc:${hash(`${payload.iss}|${payload.sub}`)}`,
-        );
-        if (!binding) throw new ApiError(403, "invitation-required");
-        userId = (binding.body as { userId: string }).userId;
+        const subject = payload.sub;
+        if (typeof subject !== "string" || !subject.trim()) throw new ApiError(401, "invalid-token");
+        const key = `oidc:${hash(`${payload.iss}|${subject}`)}`;
+        userId = await this.getOrCreateSubject(key, subject, payload.name);
       } catch (error) {
         if (error instanceof ApiError) throw error;
         throw new ApiError(401, "invalid-token");
@@ -210,6 +175,29 @@ export class AuthService {
       throw new ApiError(401, "account-disabled");
     return { userId, roles: body.user.roles };
   }
+  private async getOrCreateSubject(key: string, subject: string, name: unknown): Promise<string> {
+    const lookup = async () => {
+      const binding = await this.repo.read("social", key);
+      return (binding?.body as { userId: string } | undefined)?.userId;
+    };
+    const existing = await lookup();
+    if (existing) return existing;
+    const user: User = {
+      id: randomUUID(),
+      displayName: (typeof name === "string" && name.trim().slice(0, 80)) || "Ludex user",
+      roles: ["user"],
+    };
+    const account: Account = { user, subject, disabled: false, createdAt: new Date().toISOString() };
+    const result = await this.repo.transact("social", [
+      { kind: "create", value: stored("social", key, { userId: user.id }) },
+      { kind: "create", value: stored("social", `account:${user.id}`, account) },
+      { kind: "create", value: stored("social", `profile:${user.id}`, publicUser(user)) },
+    ]);
+    if (result !== "conflict") return user.id;
+    const concurrent = await lookup();
+    if (!concurrent) throw new ApiError(409, "signup-conflict");
+    return concurrent;
+  }
   async me(principal: Principal): Promise<User> {
     const account = await this.repo.read(
       "social",
@@ -226,9 +214,6 @@ export class AuthService {
         ]);
     }
   }
-}
-function hashBuffer(value: string) {
-  return createHash("sha256").update(value).digest();
 }
 export function publicUser(user: User): User {
   return {

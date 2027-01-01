@@ -232,7 +232,6 @@ export function useLudex() {
       email: string;
       password: string;
       displayName: string;
-      inviteCode: string;
     },
   ) => {
     setBusy(true);

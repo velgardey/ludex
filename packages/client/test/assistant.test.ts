@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAssistantClient } from "../src/assistant.ts";
 
-test("assistant state loads persisted messages and allowance from the server", async () => {
+test("assistant state loads persisted messages and consent from the server", async () => {
   const calls: unknown[][] = [];
   const state = {
     status: "unconfigured",
-    allowance: { remaining: 2, limit: 5 },
+    cloudConsent: true,
     messages: [
       {
         id: "reply-1",
@@ -80,7 +80,7 @@ test("conversation reset is an explicit POST request", async () => {
 });
 
 test("assistant request failures propagate without manufacturing replies", async () => {
-  const unavailable = new Error("AI allowance exhausted");
+  const unavailable = new Error("AI unavailable");
   const client = createAssistantClient({
     request: async () => {
       throw unavailable;

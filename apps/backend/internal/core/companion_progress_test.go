@@ -21,7 +21,7 @@ func (f showFixture) Title(_ context.Context, id string) (catalog.Hit, error) { 
 
 func TestCompanionThroughEpisodeConfirmation(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	user := signup(t, app, "viewer@example.test", "Viewer")
 	show := catalog.Hit{ID: "tmdb:show:60059", Title: "Better Call Saul", Media: "show"}
 	for i, id := range []string{"pilot", "second", "third", "fourth"} {

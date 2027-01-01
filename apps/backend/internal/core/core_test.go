@@ -30,8 +30,8 @@ func TestUnknownRouteIsNotReportedAsSuccessful(t *testing.T) {
 }
 
 func TestLocalSignupIsDisabledOutsideDevelopment(t *testing.T) {
-	app := New(nil, Config{Env: "production", InviteCode: "invite"})
-	body := bytes.NewBufferString(`{"inviteCode":"invite","email":"a@example.test","password":"correct horse battery staple","displayName":"Alice"}`)
+	app := New(nil, Config{Env: "production"})
+	body := bytes.NewBufferString(`{"email":"a@example.test","password":"correct horse battery staple","displayName":"Alice"}`)
 	response := httptest.NewRecorder()
 	app.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/auth/signup", body))
 	if response.Code != http.StatusServiceUnavailable {
@@ -46,16 +46,14 @@ func TestLocalSignupIsDisabledOutsideDevelopment(t *testing.T) {
 	}
 }
 
-func TestGoogleStartKeepsInviteInServerState(t *testing.T) {
+func TestGoogleStartAndReturningSignIn(t *testing.T) {
 	pool := testDatabase(t)
-	const invite = "shared-invite-secret"
 	app := New(pool, Config{
-		Env: "development", InviteCode: invite, GoogleWebClientID: "google-client",
+		Env: "development", GoogleWebClientID: "google-client",
 		GoogleWebClientSecret: "google-secret", RedirectURI: "http://localhost:8080/api/auth/google/callback",
 	})
 
-	form := url.Values{"inviteCode": {invite}}.Encode()
-	request := httptest.NewRequest(http.MethodPost, "/api/auth/google/start", strings.NewReader(form))
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/google/start", nil)
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
 	app.ServeHTTP(response, request)
@@ -64,50 +62,39 @@ func TestGoogleStartKeepsInviteInServerState(t *testing.T) {
 	}
 	location := response.Header().Get("Location")
 	parsed, err := url.Parse(location)
-	if err != nil || !strings.HasPrefix(location, "https://accounts.google.com/") || strings.Contains(location, invite) {
-		t.Fatalf("Google redirect leaked invite or was invalid: %q (%v)", location, err)
+	if err != nil || !strings.HasPrefix(location, "https://accounts.google.com/") {
+		t.Fatalf("Google redirect was invalid: %q (%v)", location, err)
 	}
 	state := parsed.Query().Get("state")
-	var storedHash []byte
-	if err := pool.QueryRow(t.Context(), `SELECT invite_code_hash FROM oauth_states WHERE state_hash=$1`, tokenHash(state)).Scan(&storedHash); err != nil {
-		t.Fatalf("read stored OAuth invitation hash: %v", err)
+	var nonce string
+	if err := pool.QueryRow(t.Context(), `SELECT nonce FROM oauth_states WHERE state_hash=$1`, tokenHash(state)).Scan(&nonce); err != nil || nonce == "" || nonce != parsed.Query().Get("nonce") {
+		t.Fatalf("OAuth nonce missing or mismatched: %v", err)
 	}
-	if !bytes.Equal(storedHash, tokenHash(invite)) {
-		t.Fatal("OAuth state did not store the invitation hash")
+	if _, err := pool.Exec(t.Context(), `INSERT INTO users(id, display_name) SELECT gen_random_uuid(), 'Existing user' FROM generate_series(1,100)`); err != nil {
+		t.Fatal(err)
 	}
-
-	request = httptest.NewRequest(http.MethodGet, "/api/auth/google/start?inviteCode="+url.QueryEscape(invite), nil)
-	response = httptest.NewRecorder()
-	app.ServeHTTP(response, request)
-	if response.Code != http.StatusSeeOther || strings.Contains(response.Header().Get("Location"), invite) {
-		t.Fatalf("GET google start redirect = %d %q", response.Code, response.Header().Get("Location"))
-	}
-	parsed, err = url.Parse(response.Header().Get("Location"))
+	claims := googleClaims{Issuer: googleIssuer, Subject: "new-google-user", Name: strings.Repeat("映", 81)}
+	first, err := app.googleSession(t.Context(), claims)
 	if err != nil {
-		t.Fatalf("parse GET Google redirect: %v", err)
+		t.Fatalf("create Google identity: %v", err)
 	}
-	var hasNoInvite bool
-	if err := pool.QueryRow(t.Context(), `SELECT invite_code_hash IS NULL FROM oauth_states WHERE state_hash=$1`, tokenHash(parsed.Query().Get("state"))).Scan(&hasNoInvite); err != nil || !hasNoInvite {
-		t.Fatalf("GET google start stored an invitation: null=%v error=%v", hasNoInvite, err)
+	second, err := app.googleSession(t.Context(), claims)
+	if err != nil || first.User.ID == "" || first.User.ID != second.User.ID {
+		t.Fatalf("Google sign-in did not restore the same account: %v", err)
 	}
-
-	claims := googleClaims{Issuer: googleIssuer, Subject: "new-google-user", Name: "New Google User"}
-	if _, err := app.googleSession(t.Context(), claims, ""); err == nil {
-		t.Fatal("new Google identity was created without a posted invitation")
-	} else if status, code, _ := statusFor(err); status != http.StatusForbidden || code != "invitation-required" {
-		t.Fatalf("missing-invite error = %d %s", status, code)
+	if _, err := pool.Exec(t.Context(), `UPDATE users SET disabled=true WHERE id=$1`, first.User.ID); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := app.googleSession(t.Context(), claims, invite); err != nil {
-		t.Fatalf("create Google identity with invitation: %v", err)
-	}
-	if _, err := app.googleSession(t.Context(), claims, ""); err != nil {
-		t.Fatalf("existing Google identity could not sign in without invitation: %v", err)
+	if _, err := app.googleSession(t.Context(), claims); err == nil {
+		t.Fatal("Disabled Google identity reopened")
+	} else if status, code, _ := statusFor(err); status != http.StatusUnauthorized || code != "account-disabled" {
+		t.Fatalf("disabled account error = %d %s", status, code)
 	}
 }
 
 func TestLocalSessionLifecyclePersistsAndRevokes(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	registered := signup(t, app, "session@example.test", "Session User")
 	registeredID := userID(t, app, registered.Token)
 
@@ -306,7 +293,7 @@ func TestCatalogSearchSummaryCannotRaceWithDetailedShowCache(t *testing.T) {
 
 func TestDiscoverUsersSearchWorksInPostgres(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	alice := signup(t, app, "alice-search@example.test", "Alice")
 	_ = signup(t, app, "bob-search@example.test", "Bob")
 	response := callJSON(t, app, http.MethodGet, "/api/social/users?text=Bob", nil, alice.Token)
@@ -321,7 +308,7 @@ func TestDiscoverUsersSearchWorksInPostgres(t *testing.T) {
 
 func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 
 	alice := signup(t, app, "alice@example.test", "Alice")
 	bob := signup(t, app, "bob@example.test", "Bob")
@@ -451,6 +438,14 @@ func TestProgressReplayAndVisibilityPersistInPostgres(t *testing.T) {
 		t.Fatal("retracted entry still in calendar")
 	}
 	libraryItems := libraryValue(t, library)
+	if len(libraryItems) != 1 || libraryItems[0]["card"] != nil {
+		t.Fatalf("unexpected default library response: %#v", libraryItems)
+	}
+	cards := libraryValue(t, callJSON(t, app, http.MethodGet, "/api/library?include=cards", nil, alice.Token))
+	card, ok := cards[0]["card"].(map[string]any)
+	if !ok || card["id"] != "show-1" || card["media"] != "show" || card["episodes"] != nil {
+		t.Fatalf("unexpected compact library card: %#v", card)
+	}
 	if len(libraryItems) != 1 || libraryItems[0]["state"] != "planned" || len(libraryItems[0]["runs"].([]any)) != 0 {
 		t.Fatalf("retracted progress was not replayed out of library: %#v", libraryItems)
 	}
@@ -577,7 +572,7 @@ type testSession struct {
 
 func signup(t *testing.T, app http.Handler, email, displayName string) testSession {
 	t.Helper()
-	body := map[string]any{"inviteCode": "invite", "email": email, "password": "correct horse battery staple", "displayName": displayName}
+	body := map[string]any{"email": email, "password": "correct horse battery staple", "displayName": displayName}
 	response := callJSON(t, app, http.MethodPost, "/api/auth/signup", body, "")
 	if response.Code != http.StatusOK {
 		t.Fatalf("signup %s status = %d; body=%s", email, response.Code, response.Body.String())
@@ -764,7 +759,7 @@ func TestFeedCursorAcrossReplicas(t *testing.T) {
 
 func TestGameDeviceAndCompletionRoundTrip(t *testing.T) {
 	pool := testDatabase(t)
-	app := New(pool, Config{Env: "development", InviteCode: "invite"})
+	app := New(pool, Config{Env: "development"})
 	user := signup(t, app, "play@example.test", "Player")
 	seedTitle(t, pool, "game-1", "game")
 	for index, kind := range []string{"game-session", "story-completed"} {

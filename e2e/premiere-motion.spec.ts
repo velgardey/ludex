@@ -52,7 +52,7 @@ test("feed reveals settle and reduced motion suppresses observed entries", async
 });
 test("low-data accounts do not request premiere art while settings resolve", async ({ browser, request }) => {
   const api = "http://localhost:4000/api";
-  const signup = await request.post(`${api}/auth/signup`, { data: { email: `art-${crypto.randomUUID()}@example.test`, password: "Testing-Journal-2026", displayName: "Low Data", inviteCode: "LUDEX-LOCAL-BETA" } });
+  const signup = await request.post(`${api}/auth/signup`, { data: { email: `art-${crypto.randomUUID()}@example.test`, password: "Testing-Journal-2026", displayName: "Low Data" } });
   expect(signup.ok()).toBeTruthy();
   const session = await signup.json();
   const headers = { Authorization: `Bearer ${session.token}` };

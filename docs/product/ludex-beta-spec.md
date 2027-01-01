@@ -11,7 +11,7 @@ Ludex is a cinematic entertainment journal connecting **capture → choose toget
 User decisions, copied into all implementation plans:
 
 - Android only for beta, with a companion website; global English-speaking testers.
-- Free non-commercial invited beta: 100 accounts, roughly 10–20 simultaneous users.
+- Free non-commercial beta: 100 accounts, roughly 10–20 simultaneous users.
 - US$10/month service target; existing Azure credits/deployments may subsidize it. Underlying spend and cash paid are reported separately.
 - One backend region, immediate local feedback and measured foreground refresh.
 - Atmospheric cinema lounge; exceptional cinematic showcase/feed is the first acceptance priority.
@@ -21,7 +21,7 @@ User decisions, copied into all implementation plans:
 - Letterboxd + Trakt historical importers and generic mapped CSV.
 - Steam + desktop Chrome/Edge Netflix extension first; quick capture, optional validated detection, transparent confirmed-log fallback.
 - Emulated titles: manual catalog/session support plus optional RetroAchievements. Original release/platform, device/emulator and achievement source stay distinct.
-- A central contextual conversational companion; short metered conversations, clear fallback, minimal relevant permitted context and inspectable memory.
+- A central contextual conversational companion; short conversations, clear fallback, minimal relevant permitted context and inspectable memory.
 - Confirm every assistant write in beta, including memory changes and sharing/publication.
 - Shared shortlists, RSVP/time and scoped discussions. Direct interactions interrupt first; activity digest is optional.
 - Persistent cinematic Android feed/showcase first; integrations and AI follow.
@@ -37,14 +37,14 @@ Keep the existing Next.js app at the repository root. Add `apps/mobile`, `apps/a
 
 **Backend:** TypeScript Azure Functions v4 programming model, one region, on-demand compute without always-ready capacity. A provisioned Cosmos DB NoSQL free-tier account is the preferred database only if eligible. Use Entra External ID core email/OIDC login without paid SMS/add-ons. Blob Storage holds capped avatars/attachments and backing storage; catalog artwork uses permitted provider URLs. FCM can deliver best-effort Android direct notifications after credentials/device testing. No Redis, dedicated AI Search, APIM, paid realtime or multi-region service in this beta.
 
-If Cosmos free tier is already consumed/ineligible, quote a small replacement before provisioning; do not silently substitute an unpriced database. Local development uses the same repository interface with a SQLite adapter and contract tests, while a disposable Cosmos integration run verifies partition transactions/ETags before invitations. Local success alone does not establish cloud behavior.
+If Cosmos free tier is already consumed/ineligible, quote a small replacement before provisioning; do not silently substitute an unpriced database. Local development uses the same repository interface with a SQLite adapter and contract tests, while a disposable Cosmos integration run verifies partition transactions/ETags before rollout. Local success alone does not establish cloud behavior.
 
 All numerical limits below are initial operator-configurable defaults, with tests. They are not provider limits:
 
 | Area | Beta default |
 | --- | --- |
 | Feed/API page | 20 items, maximum 50; server-side filtering before snippets |
-| Following query | At most 100 author IDs within the invited cohort |
+| Following query | At most 100 author IDs per request |
 | Profile | 3 curated themes, 8 shelves, 24 items/shelf; featured work optional |
 | Plans | 8 participants, 12 shortlisted works, optional time, explicit RSVP |
 | Plain-text note/review/reply | 4,000 / 10,000 / 2,000 characters |
@@ -54,19 +54,19 @@ All numerical limits below are initial operator-configurable defaults, with test
 | Presence | Five-minute expiry after latest valid observation; show observation time; hide immediately on disconnect |
 | Steam scheduling | Library daily; changed/recent game achievements at most every 15 minutes while an opted-in source is active; batch profile checks at most every five minutes if presence enabled; lower cadence when quotas/cost require |
 | RetroAchievements | At most every 15 minutes for opted-in recent games; overlap earned-event watermark by five minutes; honor actual provider guidance |
-| AI allowance | Initial scenario 20 short responses/user/month, only if quoted token rates fit the shared allowance |
+| AI requests | Cloud context requires consent. Request rate and token limits apply. |
 | AI context/output | Maximum 12 retrieved records and 6,000 input tokens; default 300 generated tokens, provider-specific total billed-output ceiling configured before enablement |
 | AI retries | No automatic second paid call after an uncertain outcome; ledger reconciliation required |
 
 ## Screen and experience contract
 
-Navigation: Feed, Library, Discover, Profile, a persistent Log entry and reachable assistant entry. The assistant sheet carries selected title/plan/collection context and shows its allowance; cloud replies become functional in stage C. Prior to that, the entry explains availability and offers direct search/logging rather than fabricating conversations.
+Android opens on Library. The other tabs are Browse, Feed and Profile. Use Log to record progress or Log with Luna to propose a journal entry by chat. Confirm the proposal to save it.
 
 Feed opens chronological Following, with friends/circle and media filters. Compact rows keep reading fast; meaningful completions or notes use the signature **session spread**: appropriately framed artwork, a human note and precise progress. A new-items banner never moves the item under a finger. Preserve position through detail, compose, refresh and app restart. Group same-source achievements/episodes from a session into an expandable activity without losing underlying evidence; groups close after 30 minutes of inactivity, and later edits update the existing card.
 
 Profile offers a featured work, mixed-media shelves, pinned collections, currently watching/playing, selected milestones and a private journal. Three initial themes vary restrained accents/composition within one readable system. Shelf reorder has a button alternative, live preview, cancel and undo. A viewer-mode preview computes current visibility rather than showing all owner data.
 
-Palette: ink plum `#15121C`, smoked indigo `#272334`, pearl `#E8E4DF`, violet `#B6A3CF`, copper `#C89571`. Use licensed Fraunces for major display moments and Source Sans 3 for body if Android font/rendering checks pass; system fonts are the tested fallback. Text contrast must be measured for each token pairing. Preserve film/game cover aspect ratios and art focal points. Art failure yields typography and a stable colored frame, never a collapsed layout.
+Use plum surfaces, lilac selections and coral actions. Use Sora for text and Yellowtail for short handwritten headings. Show the full heading immediately if reduced motion is on. Keep poster dimensions stable while artwork loads.
 
 Short interruptible motion targets 150–250 ms, with reduced-motion alternatives. No continuous grain/blur, default sound/autoplay or startup delay. Dynamic type, TalkBack, 48 dp touch targets, non-color status, haptic control, low-data image mode and a small-phone layout are release checks. Do not judge the app from a landing-page hero alone.
 
@@ -146,7 +146,7 @@ Network surface (Functions paths include `/api`; static web pages remain separat
 
 | Route | Contract / permission |
 | --- | --- |
-| `GET /api/catalog/search?text=&media=&region=` | `searchCatalog`; invited principal, bounded results |
+| `GET /api/catalog/search?text=&media=&region=` | `searchCatalog`; authenticated principal, bounded results |
 | `POST /api/progress`, `POST /api/library/edit`, `POST /api/progress/correct` | `applyProgress`, `editLibrary`, `correctProgress`; own user partition |
 | `GET /api/feed`, `GET /api/showcase?userId=` | `readFeed`, `readShowcase`; viewer/policy revision constructed on server |
 | `POST /api/social/follow`, `/friendship`, `/reply`, `/review/publish`, `/block`, `/report` | Corresponding social task commands; current ACL and idempotency |
@@ -180,7 +180,7 @@ Private outbox → social publication is **eventual across partitions**. Stable 
 
 Private partitions are accessible only through authenticated Functions; public clients never query Cosmos directly. Follows grant only public content. Accepted friendships/circle membership are required for restricted content. Block overrides all social access in both directions. Private notes and assistant history never join public projections. A private library item can remain private while an explicitly published review exposes its title; the UI explains this choice.
 
-Feed queries read only `social`, bounded to invited-followed authors, sorted by server publication time plus stable ID. Imported occurrence time remains distinct. Use opaque signed continuation tokens bound to viewer, filter and policy revision. A policy change invalidates cursors and personalized ETags; visibility/spoilers are rechecked before returning any snippet. Do not cache personalized API responses at public CDNs. Restricted feed bodies are not persistently cached offline in beta; public/owner caches have expiry and are purged on logout or detected revocation. This limits stale access but cannot retract a screenshot or text already read.
+Feed queries read only `social`, bounded to followed authors, sorted by server publication time plus stable ID. Imported occurrence time remains distinct. Use opaque signed continuation tokens bound to viewer, filter and policy revision. A policy change invalidates cursors and personalized ETags; visibility/spoilers are rechecked before returning any snippet. Do not cache personalized API responses at public CDNs. Restricted feed bodies are not persistently cached offline in beta; public/owner caches have expiry and are purged on logout or detected revocation. This limits stale access but cannot retract a screenshot or text already read.
 
 TV spoiler gates compare full required episode sets, including gaps; game scopes use explicit milestones, never hours/achievement percentage. Unknown or unmapped game secrets remain concealed. API serialization omits hidden names, notes, thumbnails and descriptions. Push uses neutral text and an event pointer. Spoiler reveal is a per-item explicit user action with logged preference; public generic activity is still readable.
 
@@ -192,16 +192,16 @@ Historical imports are quiet and library-only. Source scales, original dates/pre
 
 Steam identity is proved by OpenID/account binding; privacy still limits reads. No boss-specific caption without a source achievement/curated semantic mapping. Netflix optional host permission and visible title/profile selection do not expose Android-app playback. Continuous observed watched coverage, identity and validated player semantics are required for automatic completion; seek/page-open/pause/stop alone never suffice. Uncertain detection proposes a log. Extension worker sleep/restart and offline uploads must preserve identifiers. RetroAchievements key-based access is separately validated and secured; hardcore/casual and provider-lifetime unlocks remain explicit.
 
-Assistant retrieval applies permissions and spoiler scope **before** selecting context. Start with catalog search, SQLite FTS for own cached library and bounded server lexical/structured retrieval. Stage C includes a measured semantic-search prototype over a permitted catalog subset; embeddings/provider retention need their own permission and budget gate. Search results work while optional explanations stream. Do not automatically index every chat or private import. RAG may use structured records without a vector database.
+Assistant retrieval applies permissions and spoiler scope **before** selecting context. Start with catalog search, SQLite FTS for own cached library and bounded server lexical/structured retrieval. Stage C includes a measured semantic-search prototype over a permitted catalog subset; embeddings/provider retention need explicit consent. Search results work while optional explanations stream. Do not automatically index every chat or private import. RAG may use structured records without a vector database.
 
 Assistant proposals have an immutable payload, owner, base version, expiry and hash. Approval is bound to the displayed payload and executes once through normal commands. Bulk/visibility/publication changes receive a readable preview and explicit confirmation. Public reviews remain user-authored; collection/recap drafts can be AI-labeled and user-published. No autonomous public posts or inferred gameplay facts. Unsupported spoiler-safe recaps decline rather than inventing source coverage.
 
-Budget enforcement reserves worst-case billed input/output cost atomically before each paid model or embedding call. Unknown/timeout usage retains its reservation until reconciled; failed replies are not automatically refunded. Stop at the shared limit; deterministic search/planning/logging remain available. Provider quotes and total billed tokens, including reasoning when applicable, determine ceilings. Azure budget alerts are additional visibility, not a hard cap.
+Ludex does not store AI spending. Use Azure billing alerts and provider limits. Keep request throttling, context limits and duplicate request checks active.
 
 ## Release checks and expansion boundary
 
 Target measurements: local acknowledgment p95 <100 ms; warm cached useful screen p95 <500 ms; ordinary launch-region writes/search p95 <500 ms where measurements support it. Report cold starts and distant-region results separately. Feed freshness starts with 30-second foreground refresh; connector freshness is independent. AI first-token target about two seconds is an experiment, never a promise for every model/location.
 
-Stage A invites a small cohort only after real auth/persistence/access tests and signed Android build checks. Stage B validates permitted accounts and Netflix observations against actual playback. Stage C exercises AI isolation/budget/write confirmation and group coordination, then rehearses restore/deletion/rollback and measures representative 100-account/20-active load before opening all invitations.
+Stage A opens registration only after real auth/persistence/access tests and signed Android build checks. Stage B validates permitted accounts and Netflix observations against actual playback. Stage C exercises AI isolation/budget/write confirmation and group coordination, then rehearses restore/deletion/rollback and measures representative 100-account/20-active load before rollout.
 
 Later options: iOS, emulator desktop companion, Plex/Jellyfin continuous sync, Trakt continuous sync, MAL/AniList/other verified formats, Android widgets, licensed price alerts, advanced recaps and rich dynamic web previews. Full messaging, synchronized playback and console partnerships remain separately scoped work. No beta claim depends on these extras.

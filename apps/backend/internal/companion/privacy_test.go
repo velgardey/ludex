@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestCloudRequiresUserConsentAndResetKeepsAllowance(t *testing.T) {
+func TestCloudRequiresUserConsentAndResetClearsHistory(t *testing.T) {
 	testdb := setupCompanionDB(t)
 	pool := testdb.pool
 	user := uuid.NewString()
@@ -26,11 +26,6 @@ func TestCloudRequiresUserConsentAndResetKeepsAllowance(t *testing.T) {
 	if w.Code != 200 || calls.Load() != 0 {
 		t.Fatalf("cloud called without consent: %d calls%d %s", w.Code, calls.Load(), w.Body.String())
 	}
-	_, e := pool.Exec(context.Background(), "INSERT INTO assistant_budget_windows(scope_key,window_start,spent_micros,reserved_micros) VALUES($1,current_date,123,456)", "user:"+user)
-	if e != nil {
-		t.Fatal(e)
-	}
-
 	w = doJSON(t, h, "POST", "/api/assistant/reset", user, map[string]any{})
 	if w.Code != 200 {
 		t.Fatalf("reset failed: %d %s", w.Code, w.Body.String())
@@ -40,11 +35,6 @@ func TestCloudRequiresUserConsentAndResetKeepsAllowance(t *testing.T) {
 	if count != 0 {
 		t.Fatal("conversation retained")
 	}
-	var spent, reserved int64
-	if e := pool.QueryRow(context.Background(), "SELECT spent_micros,reserved_micros FROM assistant_budget_windows WHERE scope_key=$1", "user:"+user).Scan(&spent, &reserved); e != nil || spent != 123 || reserved != 456 {
-		t.Fatalf("reset changed allowance: %d %d %v", spent, reserved, e)
-	}
-
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

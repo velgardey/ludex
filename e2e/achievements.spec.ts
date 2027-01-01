@@ -7,7 +7,6 @@ test("game achievements persist privately and separately from a playthrough", as
       email: `unlocks-${crypto.randomUUID()}@example.test`,
       password: crypto.randomUUID(),
       displayName: "Achievement Tester",
-      inviteCode: "LUDEX-LOCAL-BETA",
     },
   });
   expect(signup.ok()).toBeTruthy();

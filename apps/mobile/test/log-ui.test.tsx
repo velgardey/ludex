@@ -2,6 +2,7 @@ import React from "react";
 import { render, fireEvent, waitFor } from "@testing-library/react-native";
 import { PaperProvider } from "react-native-paper";
 import { LogForm } from "../src/features/log/LogForm";
+jest.mock("../src/state", () => ({ useLudex: () => ({ settings: { lowData: true }, reducedMotion: true }) }));
 const title = {
   id: "film",
   title: "Film",
@@ -42,9 +43,5 @@ it("invalid rating remains in the form and reports a readable error", async () =
   );
   fireEvent.changeText(screen.getByLabelText("Rating (optional, 0.5–10)"), "11");
   fireEvent.press(screen.getByText("Save log"));
-  await waitFor(() =>
-    expect(
-      screen.getByText("Rate from 0.5 to 10 in half points."),
-    ).toBeTruthy(),
-  );
+  await waitFor(() => expect(screen.getByText("Rate from 0.5 to 10 in half points.")).toBeTruthy());
 });

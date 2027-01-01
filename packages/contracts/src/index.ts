@@ -111,7 +111,6 @@ export const correctionSchema = z.object({
 });
 export const signupSchema = z
   .object({
-    inviteCode: z.string().min(1).max(200),
     email: z.email().max(254),
     password: z.string().min(12).max(128),
     displayName: z.string().trim().min(1).max(60),

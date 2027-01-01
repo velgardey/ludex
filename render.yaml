@@ -18,8 +18,6 @@ services:
         sync: false
       - key: GOOGLE_WEB_CLIENT_SECRET
         sync: false
-      - key: LUDEX_LOCAL_INVITE
-        generateValue: true
       - key: LUDEX_CURSOR_SIGNING_KEY
         sync: false
       - key: LUDEX_TOKEN_ENCRYPTION_KEY
@@ -54,14 +52,6 @@ services:
         value: gpt-6-luna
       - key: LUDEX_AZURE_OPENAI_EMBEDDING_DEPLOYMENT
         value: text-embedding-3-large
-      # USD / 1M tokens. East US Data Zone, short context, standard processing.
-      # https://azure.microsoft.com/en-us/pricing/details/azure-openai/
-      - key: LUDEX_AI_INPUT_USD_PER_MILLION_TOKENS
-        value: "0.11"
-      - key: LUDEX_AI_OUTPUT_USD_PER_MILLION_TOKENS
-        value: "0.55"
-      - key: LUDEX_AI_EMBEDDING_USD_PER_MILLION_TOKENS
-        value: "0.143"
       - key: LUDEX_AI_MAX_INPUT_TOKENS
         value: "4000"
       - key: LUDEX_AI_MAX_OUTPUT_TOKENS

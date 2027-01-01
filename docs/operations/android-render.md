@@ -6,7 +6,7 @@ Use the same Render API for the website and Android app. Only Render connects to
 
 1. Follow the [Render and Neon Blueprint guide](render.md). Apply the latest migrations. Open the Render service URL with `/api/health` added. Check for HTTP 200 and `"status":"ready"`.
 2. Register the Render origin and the exact HTTPS callback ending in `/api/auth/google/callback` on the Google web client. The current Android flow opens Google in a browser. The server sends the user back to the app through `ludex://auth`. Keep the HTTPS callback in Google.
-3. Join the website with Google and the invitation from Render. Save a private journal entry. Reload the page to check it persists.
+3. Join the website with Google. Save a private journal entry. Reload the page to check it persists.
 4. Choose a stable service URL. A new API URL requires a new APK. The Cloud preview needs separate authentication. Do not point the APK at it.
 
 ## Link Expo
