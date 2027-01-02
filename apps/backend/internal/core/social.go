@@ -109,7 +109,7 @@ func (a *App) discoverUsers(ctx context.Context, p Principal, text string) ([]di
 		       f.requested_by::text, f.status
 		FROM users u
 		LEFT JOIN friendships f ON f.user_low=least($1::uuid,u.id) AND f.user_high=greatest($1::uuid,u.id)
-		WHERE NOT u.disabled AND u.id<>$1 AND strpos(lower(u.display_name), lower($2)) > 0
+		WHERE NOT u.disabled AND u.id<>$1 AND (u.id::text=$2 OR strpos(lower(u.display_name), lower($2)) > 0)
 		  AND NOT EXISTS (
 		      SELECT 1 FROM blocks
 		      WHERE (blocker_id=$1 AND blocked_id=u.id) OR (blocker_id=u.id AND blocked_id=$1)

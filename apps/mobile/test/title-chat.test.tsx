@@ -53,21 +53,32 @@ test("keeps the last twelve messages in context and isolates spoilers, titles an
   for (let i = 0; i < 8; i++) {
     request.mockResolvedValueOnce({ text: "Reply " + i });
     fireEvent.changeText(screen.getByLabelText("Your question"), "Question " + i);
-    fireEvent.press(screen.getByText("Send"));
+    fireEvent.press(screen.getByLabelText("Send message"));
     await screen.findByText("Reply " + i);
   }
   const [path, body] = request.mock.calls[7];
   expect(path).toBe("/assistant/title-chat");
-  expect(body).toMatchObject({ titleId: "film", text: "Question 7", spoilers: false, requestId: expect.any(String) });
+  expect(body).toMatchObject({
+    titleId: "film",
+    text: "Question 7",
+    spoilers: false,
+    requestId: expect.any(String),
+  });
   expect(body.history).toHaveLength(12);
   expect(body.history[0]).toEqual({ role: "user", text: "Question 1" });
-  fireEvent(screen.getByLabelText("Allow spoilers"), "valueChange", true);
+  fireEvent.press(screen.getByText("Discuss the ending"));
   expect(screen.queryByText("Reply 7")).toBeNull();
   request.mockResolvedValueOnce({ text: "The ending" });
   fireEvent.changeText(screen.getByLabelText("Your question"), "Why?");
-  fireEvent.press(screen.getByText("Send"));
+  fireEvent.press(screen.getByLabelText("Send message"));
   await screen.findByText("The ending");
   expect(request.mock.calls[8][1]).toMatchObject({ spoilers: true, history: [] });
+  fireEvent.press(screen.getByLabelText("Close chat"));
+  fireEvent.press(screen.getByText("Ask about this title"));
+  expect(screen.queryByText("The ending")).toBeNull();
+  expect(screen.getByText("Reply 7")).toBeTruthy();
+  fireEvent.press(screen.getByText("Discuss the ending"));
+  expect(screen.getByText("The ending")).toBeTruthy();
   await screen.rerenderAsync(chat("another"));
   expect(screen.queryByText("The ending")).toBeNull();
   fireEvent.press(screen.getByText("Ask about this title"));
@@ -75,5 +86,7 @@ test("keeps the last twelve messages in context and isolates spoilers, titles an
   account("someone else");
   await screen.rerenderAsync(chat("another"));
   fireEvent.press(screen.getByText("Ask about this title"));
+  expect(screen.queryByText("Reply 7")).toBeNull();
+  expect(screen.queryByText("The ending")).toBeNull();
   expect(screen.queryByDisplayValue("Private draft")).toBeNull();
 });

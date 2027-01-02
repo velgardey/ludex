@@ -68,3 +68,30 @@ test("combine credits with series filters, continue sparse pages and clear filte
   await main.getByRole("button", { name: "Reset filters" }).click();
   await expect.poll(() => Object.fromEntries(requests.at(-1)!)).toEqual({ media: "show", page: "1" });
 });
+
+test("title search keeps the current format and restores filtered results on Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.route("**/api/catalog/search**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const match = params.get("text") === "Sea" && params.get("media") === "show";
+    return route.fulfill({ json: match ? [{id:"s", media:"show", title:"North Sea", providerIds:{}}] : [] });
+  });
+  await page.route("**/api/catalog/browse?**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const hits = params.get("genre") === "18" ? [{id:"d", media:"show", title:"Drama pick", providerIds:{}}] : [];
+    return route.fulfill({ json: {hits, page:1, hasMore:false} });
+  });
+  await page.goto("/browse/");
+  const main = page.getByRole("main");
+  await main.getByRole("button", {name:"Series"}).click();
+  await main.getByRole("button", {name:"Drama", exact:true}).click();
+  const pick = main.getByRole("button", {name:"Drama pick"});
+  await expect(pick).toBeVisible();
+  const input = main.getByRole("textbox", {name:"Find a title"});
+  await input.fill("Sea");
+  await expect(main.getByRole("button", {name:"North Sea"})).toBeVisible();
+  await expect(pick).toBeHidden();
+  await input.press("Escape");
+  await expect(pick).toBeVisible();
+  await expect(main.getByRole("button", {name:"Drama", exact:true})).toHaveAttribute("aria-pressed", "true");
+});

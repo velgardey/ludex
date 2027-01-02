@@ -32,7 +32,7 @@ func (a *App) readLibrary(ctx context.Context, userID string, cards bool) ([]Lib
 			 CASE WHEN $2 THEN jsonb_strip_nulls(jsonb_build_object(
 			    'id', t.id, 'title', t.title, 'media', t.media, 'providerIds', t.provider_ids,
 			    'year', t.body->'year', 'artwork', t.body->'artwork', 'backdrop', t.body->'backdrop',
-			    'genres', t.body->'genres', 'rating', t.body->'rating', 'platform', t.body->'platform'
+			    'runtimeMinutes', t.body->'runtimeMinutes', 'genres', t.body->'genres', 'rating', t.body->'rating', 'platform', t.body->'platform'
 			 )) END
 		FROM library_entries e JOIN titles t ON t.id=e.title_id
 		WHERE e.user_id=$1 ORDER BY e.updated_at DESC, e.title_id`, userID, cards)

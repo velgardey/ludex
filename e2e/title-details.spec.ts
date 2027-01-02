@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 test("a film opens into a spoiler-safe detail view with regional listings and clickable credits", async ({page}) => {
   await page.setViewportSize({width:320,height:700});
   await page.emulateMedia({ reducedMotion:"reduce" });
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
   const film = { id:"tmdb:movie:42", media:"movie", title:"North Sea", providerIds:{tmdb:"42"} };
   await page.route("**/api/catalog/search**", route=>route.fulfill({json:[]}));
   await page.route("**/api/catalog/browse?**", route=>route.fulfill({json:{hits:[film],page:1,hasMore:false}}));
@@ -22,6 +23,10 @@ test("a film opens into a spoiler-safe detail view with regional listings and cl
   const panel = page.getByRole("dialog");
   await expect(panel.getByText(/5 January 2024/)).toBeVisible();
   await expect(panel.getByText("US cinema")).toBeVisible();
+  await panel.getByRole("button", {name:"Copy link"}).click();
+  const link = new URL(await panel.getByLabel("Title link").inputValue());
+  expect(link.pathname).toBe("/title/");
+  expect([...link.searchParams]).toEqual([["id", film.id]]);
   const region = panel.getByLabel("Streaming region");
   if (await region.evaluate(el => getComputedStyle(el).appearance === "base-select")) {
     await region.click();

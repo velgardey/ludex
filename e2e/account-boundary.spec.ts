@@ -62,7 +62,7 @@ test("pending feed cannot cross filters or sign-out", async ({
   try {
     await f.page.clock.install();
     await f.page.goto("/");
-    await expect(f.page.getByText("Your circle, unfolding.")).toBeVisible();
+    await expect(f.page.getByText("Find friends to follow")).toBeVisible();
     await f.publish("A moment owned by the signed-in account");
     await f.page.clock.fastForward(30000);
     await expect(
@@ -163,7 +163,7 @@ test("sign-out discards an unaccepted feed banner", async ({
   try {
     await f.page.clock.install();
     await f.page.goto("/");
-    await expect(f.page.getByText("Your circle, unfolding.")).toBeVisible();
+    await expect(f.page.getByText("Find friends to follow")).toBeVisible();
     await f.publish("Unaccepted previous-account moment");
     await f.page.clock.fastForward(30000);
     await expect(

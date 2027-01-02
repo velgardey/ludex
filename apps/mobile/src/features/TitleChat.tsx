@@ -1,6 +1,9 @@
 import React, { useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
+  Keyboard,
+  TextInput,
   Modal,
   Platform,
   ScrollView,
@@ -8,15 +11,18 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Bubble, chat, Composer, LunaMark } from "./ChatUI";
+import { Bubble, chat, Composer, LunaMark, ChatPrompt } from "./ChatUI";
 import { randomUUID } from "expo-crypto";
-import { Button, Switch, Text } from "react-native-paper";
+import { Button, IconButton, Text } from "react-native-paper";
 import { LudexError, type CatalogHit } from "@ludex/client";
 import { useLudex } from "../state";
 import { MotionPressable, ScriptHeading } from "../ui";
 import { colors } from "../theme";
+import { ChoiceRow } from "./ChoiceRow";
 
 type Message = { role: "user" | "assistant"; text: string };
+type Snapshot = { messages: Message[]; draft: string };
+type Threads = Partial<Record<"safe" | "ending", Snapshot>>;
 const starters = {
   movie: "What should I listen for in the score?",
   show: "What should I watch for in the first episode?",
@@ -29,10 +35,8 @@ function failure(cause: unknown) {
     if (cause.code === "assistant-context-too-long")
       return "Clear this chat and try a shorter question.";
     if (cause.status === 401) return "Sign in again to chat.";
-    if (cause.status === 403)
-      return "Check your cloud context permission in Companion.";
-    if (cause.status === 429)
-      return "Please wait a moment before trying again.";
+    if (cause.status === 403) return "Check your cloud context permission in Companion.";
+    if (cause.status === 429) return "Please wait a moment before trying again.";
     if (cause.status === 404) return "This title is no longer available.";
     if (cause.status === 503) return "Companion is unavailable right now.";
   }
@@ -42,24 +46,23 @@ function failure(cause: unknown) {
 export function TitleChat({ title }: { title: CatalogHit }) {
   const { session, ready, preview } = useLudex();
   if (!ready || !session || preview || title.id === "hidden") return null;
-  return (
-    <ChatPanel
-      key={JSON.stringify([session.user.id, title.id])}
-      title={title}
-    />
-  );
+  return <ChatPanel key={JSON.stringify([session.user.id, title.id])} title={title} />;
 }
 
 function ChatPanel({ title }: { title: CatalogHit }) {
   const { settings, saveSettings, reducedMotion } = useLudex();
   const [open, setOpen] = useState(false);
+  const resume = React.useRef<Threads>({});
   const [saving, setSaving] = useState(false);
   const [recheck, setRecheck] = useState(false);
   const [failed, setFailed] = useState(false);
   const preferences = settings.notificationPreferences;
-  const prefs =
-    preferences && typeof preferences === "object" ? preferences : {};
+  const prefs = preferences && typeof preferences === "object" ? preferences : {};
   const consent = "aiCloudConsent" in prefs && prefs.aiCloudConsent === true;
+
+  React.useEffect(() => {
+    if (!consent || recheck) resume.current = {};
+  }, [consent, recheck]);
 
   async function enable() {
     setSaving(true);
@@ -102,32 +105,26 @@ function ChatPanel({ title }: { title: CatalogHit }) {
               style={chat.page}
               behavior={Platform.OS === "ios" ? "padding" : undefined}
             >
-              <LinearGradient
-                colors={["#552954", colors.ink, "#21132c"]}
-                style={chat.page}
-              >
-                <View style={[chat.row, { padding: 12 }]}>
+              <LinearGradient colors={["#552954", colors.ink, "#21132c"]} style={chat.shell}>
+                <View style={[chat.row, chat.bar]}>
                   <LunaMark />
                   <View style={{ flex: 1 }}>
                     <Text style={chat.meta}>Luna · AI chat</Text>
-                    <Text
-                      style={chat.body}
-                      numberOfLines={2}
-                      accessibilityRole="header"
-                    >
+                    <Text style={chat.body} numberOfLines={2} accessibilityRole="header">
                       {title.title}
                     </Text>
                   </View>
-                  <Button
-                    textColor={colors.pearl}
+                  <IconButton
+                    icon="close"
+                    iconColor={colors.pearl}
+                    accessibilityLabel="Close chat"
                     onPress={() => setOpen(false)}
-                  >
-                    Close chat
-                  </Button>
+                  />
                 </View>
                 {consent && !recheck ? (
                   <Conversation
                     title={title}
+                    resume={resume}
                     onConsentLost={() => setRecheck(true)}
                   />
                 ) : (
@@ -135,17 +132,11 @@ function ChatPanel({ title }: { title: CatalogHit }) {
                     <View style={chat.glass}>
                       <ScriptHeading text="Talk with Luna" />
                       <Text style={chat.body}>
-                        Azure AI receives this title, your question and recent
-                        messages. Cloud replies also let your journal companion
-                        use relevant entries and notes. Turn them off any time
-                        in Luna’s privacy menu.
+                        Azure AI receives this title, your question and recent messages. Cloud
+                        replies also let your journal companion use relevant entries and notes. Turn
+                        them off any time in Luna’s privacy menu.
                       </Text>
-                      <Button
-                        mode="contained"
-                        disabled={saving}
-                        loading={saving}
-                        onPress={enable}
-                      >
+                      <Button mode="contained" disabled={saving} loading={saving} onPress={enable}>
                         Enable cloud context
                       </Button>
                       {failed && (
@@ -168,32 +159,30 @@ function ChatPanel({ title }: { title: CatalogHit }) {
 function Conversation({
   title,
   onConsentLost,
+  resume,
 }: {
   title: CatalogHit;
   onConsentLost: () => void;
+  resume: React.RefObject<Threads>;
 }) {
   const [spoilers, setSpoilers] = useState(false);
   return (
     <>
-      <View style={[chat.row, { paddingHorizontal: 16, paddingBottom: 8 }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={chat.body}>
-            {spoilers ? "Discuss the ending" : "No spoilers"}
-          </Text>
-          <Text style={chat.meta}>
-            Switching modes or closing clears this chat.
-          </Text>
-        </View>
-        <Switch
-          accessibilityLabel="Allow spoilers"
-          value={spoilers}
-          onValueChange={setSpoilers}
+      <View style={{ paddingHorizontal: 10, paddingVertical: 6 }}>
+        <ChoiceRow
+          value={spoilers ? "ending" : "safe"}
+          choices={[
+            { value: "safe", label: "No spoilers" },
+            { value: "ending", label: "Discuss the ending" },
+          ]}
+          onChange={(value) => setSpoilers(value === "ending")}
         />
       </View>
       <Thread
         key={String(spoilers)}
         title={title}
         spoilers={spoilers}
+        resume={resume}
         onConsentLost={onConsentLost}
       />
     </>
@@ -204,49 +193,45 @@ function Thread({
   title,
   spoilers,
   onConsentLost,
+  resume,
 }: {
   title: CatalogHit;
   spoilers: boolean;
   onConsentLost: () => void;
+  resume: React.RefObject<Threads>;
 }) {
   const { client, reducedMotion } = useLudex();
   const thread = React.useRef<ScrollView>(null);
-  const latest = () =>
-    thread.current?.scrollToEnd({ animated: !reducedMotion });
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
+  const latest = () => thread.current?.scrollToEnd({ animated: !reducedMotion });
+  const mode = spoilers ? "ending" : "safe";
+  const input = React.useRef<TextInput>(null);
+  const [messages, setMessages] = useState<Message[]>(() => resume.current[mode]?.messages ?? []);
+  const [draft, setDraft] = useState(() => resume.current[mode]?.draft ?? "");
+  React.useEffect(() => {
+    resume.current[mode] = { messages, draft };
+  }, [messages, draft, mode, resume]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
   async function send() {
     const text = draft.trim();
     if (!text || text.length > maxLength || sending) return;
+    Keyboard.dismiss();
     setSending(true);
     setError("");
     try {
-      const reply = await client.request<{ text: string }>(
-        "/assistant/title-chat",
-        {
-          titleId: title.id,
-          text,
-          requestId: randomUUID(),
-          spoilers,
-          history: messages.slice(-12),
-        },
-      );
+      const reply = await client.request<{ text: string }>("/assistant/title-chat", {
+        titleId: title.id,
+        text,
+        requestId: randomUUID(),
+        spoilers,
+        history: messages.slice(-12),
+      });
       if (!reply.text?.trim()) throw new Error("Missing reply");
-      setMessages([
-        ...messages,
-        { role: "user", text },
-        { role: "assistant", text: reply.text },
-      ]);
+      setMessages([...messages, { role: "user", text }, { role: "assistant", text: reply.text }]);
       setDraft("");
     } catch (cause) {
-      if (
-        cause instanceof LudexError &&
-        cause.code === "cloud-consent-required"
-      )
-        onConsentLost();
+      if (cause instanceof LudexError && cause.code === "cloud-consent-required") onConsentLost();
       else setError(failure(cause));
     } finally {
       setSending(false);
@@ -257,51 +242,51 @@ function Thread({
     <>
       <ScrollView
         ref={thread}
-        onContentSizeChange={latest}
-        onLayout={latest}
+        onContentSizeChange={() => {
+          if (messages.length || sending || error) latest();
+        }}
+        onLayout={() => {
+          if (messages.length || sending || error) latest();
+        }}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={chat.thread}
       >
         {!messages.length && !sending && (
-          <>
-            <ScriptHeading
-              text={
-                spoilers ? "Let’s unpack the ending" : "What stayed with you?"
-              }
-            />
-            {(spoilers
-              ? [
-                  "Why did it end that way?",
-                  "What’s another way to read the ending?",
-                ]
-              : [
-                  starters[title.media],
-                  "What might I have missed in the opening?",
-                ]
-            ).map((prompt) => (
-              <MotionPressable
-                key={prompt}
-                accessibilityRole="button"
-                style={[chat.glass, chat.row]}
-                onPress={() => setDraft(prompt)}
-                accessibilityHint="Fills in a question for you to edit"
-              >
-                <Text style={[chat.body, { flex: 1 }]}>{prompt}</Text>
-                <Text style={{ color: colors.coral }}>↗</Text>
-              </MotionPressable>
-            ))}
-          </>
+          <View style={chat.empty}>
+            <LunaMark size={72} />
+            <ScriptHeading text={spoilers ? "Let’s unpack the ending" : "What’s on your mind?"} />
+            <Text style={chat.intro}>
+              {spoilers
+                ? "Spoilers are on for this conversation."
+                : "Tell Luna where you are so you can talk without jumping ahead."}
+            </Text>
+            <View style={{ width: "100%", gap: 6 }}>
+              {(spoilers
+                ? ["Why did it end that way?", "What’s another way to read the ending?"]
+                : [starters[title.media], "What might I have missed in the opening?"]
+              ).map((prompt) => (
+                <ChatPrompt
+                  key={prompt}
+                  text={prompt}
+                  onPress={() => {
+                    setDraft((draft ? draft + " " + prompt : prompt).slice(0, maxLength));
+                    input.current?.focus();
+                  }}
+                />
+              ))}
+            </View>
+            <Text style={[chat.meta, { textAlign: "center" }]}>
+              Separate chats for each mode. Leaving this title clears both.
+            </Text>
+          </View>
         )}
         {messages.map((message, index) => (
-          <Bubble
-            key={index}
-            user={message.role === "user"}
-            text={message.text}
-          />
+          <Bubble titleChat key={index} user={message.role === "user"} text={message.text} />
         ))}
         {sending && (
           <>
-            <Bubble user text={draft.trim()} />
+            <Bubble titleChat user text={draft.trim()} />
             <Text style={chat.meta} accessibilityLiveRegion="polite">
               Luna is typing…
             </Text>
@@ -314,21 +299,36 @@ function Thread({
         )}
         {!!messages.length && !sending && (
           <Button
-            onPress={() => {
-              setMessages([]);
-              setError("");
-            }}
+            icon="trash-can-outline"
+            onPress={() =>
+              Alert.alert("Clear this chat?", "The other spoiler mode will keep its messages.", [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Clear chat",
+                  style: "destructive",
+                  onPress: () => {
+                    setMessages([]);
+                    setDraft("");
+                    setError("");
+                  },
+                },
+              ])
+            }
           >
             Clear chat
           </Button>
         )}
       </ScrollView>
       <Composer
+        inputRef={input}
         draft={draft}
-        change={setDraft}
+        change={(value) => {
+          setDraft(value);
+          setError("");
+        }}
         send={send}
         sending={sending}
-        placeholder="Ask Luna…"
+        placeholder="Tell me what stuck with you…"
         label="Your question"
         maxLength={maxLength}
       />

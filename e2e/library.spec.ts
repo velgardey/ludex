@@ -44,7 +44,12 @@ test("library learns from a completion, filters unrated work and remembers the v
     await expect(
       page.getByRole("heading", { name: "From your backlog" }),
     ).toBeVisible();
+    await page.getByRole("button", { name: /Tonight’s picks/ }).click();
+    await expect(page.locator("#library-picks")).toBeFocused();
+    await page.getByRole("button", { name: /Back to titles/ }).click();
+    await expect(page.locator("#library-titles")).toBeFocused();
     await page.getByRole("button", { name: "Log something" }).click();
+    await expect(page.getByRole("button", { name: "Log with Luna" })).toBeVisible();
     await page
       .getByRole("searchbox", { name: "Find a title to log" })
       .fill("Dune");
@@ -126,6 +131,11 @@ test("logging a series resolves episodes missing from the search summary", async
     ).toHaveCount(9);
     await page.getByRole("button", { name: "Save to journal" }).click();
     await expect(page.locator(".library-work")).toContainText("Severance");
+    await page.locator(".library-work").getByRole("button", { name: "Log progress" }).click();
+    const episode = page.getByRole("combobox", { name: "Episode", exact: true });
+    await expect(episode.locator("option:checked")).toContainText("E2");
+    await page.getByLabel("Continue a run").selectOption("new");
+    await expect(episode.locator("option:checked")).toContainText("E1");
   } finally {
     await request.post(api + "/account/delete", { headers, data: {} });
   }

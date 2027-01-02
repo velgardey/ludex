@@ -320,3 +320,27 @@ export class LudexClient {
     return this.request("/moderation");
   }
 }
+
+/** Keep full search results where available. New servers include a compact
+ * card for every library entry, so refreshing never needs one call per title. */
+export async function mergeLibraryCards(
+  client: Pick<LudexClient, "getTitle">,
+  catalog: CatalogHit[],
+  entries: (LibraryItem & { card?: CatalogHit })[],
+) {
+  const known = new Map(catalog.map(title => [title.id, title]));
+  const items = entries.map(({ card, ...entry }) => {
+    if (card?.id === entry.titleId && !known.has(entry.titleId)) known.set(entry.titleId, card);
+    return entry;
+  });
+  const missing = items.filter(entry => !known.has(entry.titleId));
+  // Compatibility with servers that return bare IDs. Bound parallel requests.
+  for (let start = 0; start < missing.length; start += 6) {
+    const batch = missing.slice(start, start + 6);
+    const results = await Promise.allSettled(batch.map(entry => client.getTitle(entry.titleId)));
+    for (const result of results) {
+      if (result.status === "fulfilled") known.set(result.value.id, result.value);
+    }
+  }
+  return { titles: Array.from(known.values()), items };
+}

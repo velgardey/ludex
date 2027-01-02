@@ -11,8 +11,11 @@ jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 jest.mock("../src/ui", () => ({
   ...jest.requireActual("../src/ui"),
   Page: ({ children }: { children: React.ReactNode }) => children,
-  LogButton: () => null,
 }));
+
+// Keep the native list's deferred row measurement inside each test.
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
 
 function setup(rated: boolean) {
   jest.mocked(useLudex).mockReturnValue({
@@ -63,19 +66,24 @@ test("cold start, backlog visibility and empty search recovery", async () => {
   expect(screen.getByText("From your backlog")).toBeTruthy();
   fireEvent.changeText(screen.getByPlaceholderText("Search your journal"), "nothing");
   expect(screen.queryByText("From your backlog")).toBeNull();
+  fireEvent.press(screen.getByText("Search all titles"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/discover", params: { q: "nothing", media: "all" } });
   fireEvent.press(screen.getByText("Clear filters"));
   fireEvent.press(screen.getByText("Picks"));
   expect(screen.getByText("From your backlog")).toBeTruthy();
 });
 
-test("library opens directly on titles, offers one-tap logging and can switch to posters", async () => {
+test("library opens directly on titles, offers one-tap logging and can switch to list", async () => {
   const screen = await setup(true);
   expect(screen.queryByText("Next up for you")).toBeNull();
   fireEvent.press(screen.getByLabelText("Log Mystery"));
   expect(router.push).toHaveBeenCalledWith({ pathname: "/log", params: { id: "Mystery" } });
-  fireEvent.press(screen.getByLabelText("Show covers"));
-  expect(screen.getByLabelText("Show list")).toBeTruthy();
+  fireEvent.press(screen.getByLabelText("Show list"));
+  expect(screen.getByLabelText("Show covers")).toBeTruthy();
+  fireEvent.press(screen.getByLabelText("Log Puzzle"));
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: "/log", params: { id: "Puzzle" } });
   fireEvent.press(screen.getByText("Archive"));
+  expect(screen.queryByLabelText("Log Archived")).toBeNull();
   expect(screen.queryByLabelText(/^Open Mystery/)).toBeNull();
   expect(screen.getByLabelText(/^Open Archived/)).toBeTruthy();
 });

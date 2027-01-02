@@ -8,6 +8,7 @@ jest.mock("../src/auth/session", () => ({
 }));
 jest.mock("../src/storage/database", () => ({ openOwnerStore: jest.fn() }));
 jest.mock("@ludex/client", () => ({
+  ...jest.requireActual("@ludex/client"),
   LudexClient: jest.fn(() => ({
     setToken: jest.fn(),
     logout: async () => {},

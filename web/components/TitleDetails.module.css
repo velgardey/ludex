@@ -455,3 +455,40 @@
   text-decoration: none;
 }
 .ratings > span a:hover { text-decoration: underline; }
+
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: #edd9f6;
+  font-size: 13px;
+}
+.progress strong {
+  text-transform: capitalize;
+  color: var(--copper);
+  border-radius: 14px;
+  background: #d8ff7612;
+  padding: 5px 11px;
+}
+.progress span, .copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.progress span { margin-left: auto; }
+.progress svg { color: #ffb299; }
+.copy, .shareLink {
+  background: #5132578a;
+  border: 1px solid #ffe6fd40;
+  border-radius: 16px;
+  padding: 9px 14px;
+  color: #ffe7f9;
+  font-size: 13px;
+}
+.copy:hover, .copy:focus-visible { color: var(--copper); border-color: currentColor; }
+.shareLink { width: 100%; min-width: 0; }
+@media (max-width: 560px) {
+  .actions button:last-child:nth-child(odd) { grid-column: 1/-1; }
+  .shortcuts button { flex: 1 0 auto; max-width: 100%; }
+}

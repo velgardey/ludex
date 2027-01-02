@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LudexClient,
+  mergeLibraryCards,
   type Activity,
   type FeedQuery,
   type CatalogHit,
@@ -127,27 +128,16 @@ export function useLudex() {
         const panels = await readJournalPanels({
           catalog: () => client.searchCatalog(),
           feed: () => client.readFeed({ limit: 20, filter: feedFilter, mode }),
-          library: () => client.readLibrary(),
+          library: () => client.readLibrary(true),
           people: () => client.discoverUsers(),
           showcase: () => client.readShowcase(session.user.id),
         });
         if (!current()) return;
         if (panels.catalog || panels.library) {
-          const titles = panels.catalog ?? [];
-          const missing =
-            panels.library?.filter(
-              (entry) => !titles.some((t) => t.id === entry.titleId),
-            ) ?? [];
-          const resolved = await Promise.allSettled(
-            missing.map((entry) => client.getTitle(entry.titleId)),
-          );
+          const { titles, items } = await mergeLibraryCards(client, panels.catalog ?? [], panels.library ?? []);
           if (!current()) return;
-          setCatalog([
-            ...titles,
-            ...resolved.flatMap((r) =>
-              r.status === "fulfilled" ? [r.value] : [],
-            ),
-          ]);
+          setCatalog(titles);
+          if (panels.library) setLibrary(items);
         }
         if (panels.feed) {
           expanded.current = false;
@@ -156,7 +146,6 @@ export function useLudex() {
           feedRef.current = panels.feed.items;
           setNewFeed(null);
         }
-        if (panels.library) setLibrary(panels.library);
         if (panels.people) {
           setPeople(panels.people);
           const statuses = await readViewerStatuses(panels.people, client);

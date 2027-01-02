@@ -222,7 +222,7 @@ export function LogForm({
       ? item.runs[0].id
       : "",
   );
-  const needsEpisodes = summary.media === "show" && !summary.episodes?.length;
+  const needsEpisodes = summary.media === "show" && (!summary.episodes?.length || summary.episodesPartial);
   useEffect(() => {
     if (!needsEpisodes) return;
     let active = true;
@@ -232,7 +232,7 @@ export function LogForm({
     );
     return () => { active = false; };
   }, [needsEpisodes, client, summary.id, retry]);
-  if (needsEpisodes && !details?.episodes?.length) {
+  if (needsEpisodes && (details === undefined || (!summary.episodes?.length && !details?.episodes?.length))) {
     return (
       <Modal open onClose={onClose} title="Log an episode" description={summary.title}>
         <p role="status">
@@ -248,10 +248,13 @@ export function LogForm({
       </Modal>
     );
   }
-  const title = details ?? summary;
+  const title = details?.episodes?.length ? details : summary;
   const rewatch = title.media === "movie" && item?.runs.some(run => run.movieViewed);
   const hasRuns = (title.media === "show" || title.media === "game") && (item?.runs.length ?? 0) > 0;
   const chosenRun = item?.runs.find(run => run.id === runId);
+  const nextEpisode = title.media === "show"
+    ? nextUnwatched(title, chosenRun?.watchedEpisodeIds ?? [], chosenRun?.skippedEpisodeIds ?? [])
+    : undefined;
   const invalidRunSelection = !!runId && runId !== "new" && !chosenRun;
   return (
     <Modal
@@ -300,7 +303,7 @@ export function LogForm({
                 audience: f.get("audience") as "private" | "public" | "friends",
                 episodeId: String(f.get("episodeId") ?? "") || undefined,
                 complete: f.get("complete") === "on",
-              runId: chosenRun ? chosenRun.id : undefined,
+                runId: chosenRun?.id,
               });
               onClose();
             } catch (err) {
@@ -314,7 +317,7 @@ export function LogForm({
             }
           }}
         >
-          {(title.media === "show" || title.media === "game") && (item?.runs.length ?? 0) > 0 && (
+          {hasRuns && (
             <label className={log.field}>
               Continue a run
               <select value={runId} onChange={event => setRunId(event.target.value)}>
@@ -333,12 +336,10 @@ export function LogForm({
               <select
                 name="episodeId"
                 required
-                defaultValue={nextUnwatched(
-                  title,
-                  chosenRun?.watchedEpisodeIds ?? [],
-                  chosenRun?.skippedEpisodeIds ?? [],
-                )}
+                key={runId}
+                defaultValue={nextEpisode ?? ""}
               >
+                {!nextEpisode && <option value="" disabled>Choose an episode</option>}
                 {title.episodes?.map((e) => (
                   <option
                     value={e.id}
@@ -349,10 +350,18 @@ export function LogForm({
                   >
                     S{e.season ?? 1} · E{e.number ?? e.order} ·{" "}
                     {e.title ?? "Episode"}
+                    {chosenRun?.watchedEpisodeIds.includes(e.id) ? " · Watched"
+                      : chosenRun?.skippedEpisodeIds.includes(e.id) ? " · Skipped" : ""}
                   </option>
                 ))}
               </select>
             </label>
+          )}
+          {title.media === "show" && title.episodesPartial && (
+            <small role="status">Some episodes may be missing from the catalog.</small>
+          )}
+          {title.media === "show" && chosenRun && !nextEpisode && (
+            <small role="status">You’re caught up. Start a new run for a rewatch or select an episode to log.</small>
           )}
           {title.media === "game" && (
             <div className={log.row}>
