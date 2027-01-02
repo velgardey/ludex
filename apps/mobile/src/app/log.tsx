@@ -31,7 +31,7 @@ function LogEditor({ id }: { id?: string }) {
   const [matches, setMatches] = useState<CatalogHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
   const text = query.trim();
   const saved = useMemo(() => new Map(library.map((entry) => [entry.titleId, entry])), [library]);
@@ -84,23 +84,27 @@ function LogEditor({ id }: { id?: string }) {
     async function prepare(titleId: string) {
       const cached = catalog.find((t) => t.id === titleId) ?? matches.find((t) => t.id === titleId);
       let title = cached;
-      if (!cached || (cached.media === "show" && (!cached.episodes?.length || cached.episodesPartial))) {
+      if (
+        !cached ||
+        (cached.media === "show" && (!cached.episodes?.length || cached.episodesPartial))
+      ) {
         try {
-          title = await client.getTitle(titleId);
+          const detail = await client.getTitle(titleId);
+          if (!cached?.episodes?.length || detail.episodes?.length) title = detail;
         } catch {
           // A cached episode list remains usable without a connection.
         }
       }
       if (!active) return;
       if (!title) {
-        setFailed(true);
+        setFailure("Check your connection and try again.");
         return;
       }
       const draft = await store?.draft<Draft>("log:" + titleId);
       if (active) setSelection({ title, draft: draft ?? {} });
     }
     prepare(target).catch(() => {
-      if (active) setFailed(true);
+      if (active) setFailure("Could not open your saved draft. Please try again.");
     });
     return () => {
       active = false;
@@ -110,7 +114,7 @@ function LogEditor({ id }: { id?: string }) {
   const reset = () => {
     setTarget(undefined);
     setSelection(undefined);
-    setFailed(false);
+    setFailure("");
   };
   if (!session)
     return (
@@ -134,6 +138,7 @@ function LogEditor({ id }: { id?: string }) {
           <LogForm
             key={target}
             title={selection.title}
+            reloadEpisodes={() => client.getTitle(target)}
             item={saved.get(target)}
             draft={selection.draft}
             onDraft={(draft) => {
@@ -145,17 +150,19 @@ function LogEditor({ id }: { id?: string }) {
               await queue("progress", command);
               await store
                 ?.removeDraft("log:" + target)
-                .catch(() => setNotice("Log saved. Clear the previous draft before logging again."));
+                .catch(() =>
+                  setNotice("Log saved. Clear the previous draft before logging again."),
+                );
               router.back();
             }}
           />
-        ) : failed ? (
+        ) : failure ? (
           <Empty
-            title="Could not load this title"
-            text="Check your connection or try another title."
+            title="Could not open this log"
+            text={failure}
             label="Try again"
             action={() => {
-              setFailed(false);
+              setFailure("");
               setRetry((value) => value + 1);
             }}
           />

@@ -11,7 +11,7 @@ import {
   TextInput,
 } from "react-native-paper";
 import type { DiscoveredUser } from "@ludex/client";
-import { genres, type CatalogHit } from "@ludex/domain";
+import { genreId, genres, type CatalogHit } from "@ludex/domain";
 import {
   browseRequest,
   type Filters,
@@ -38,6 +38,7 @@ export default function Discover() {
   const { session } = useLudex();
   const params = useLocalSearchParams<{
     media?: string;
+    genre?: string;
     actor?: string;
     director?: string;
     creator?: string;
@@ -45,11 +46,17 @@ export default function Discover() {
     q?: string;
   }>();
   const { media, actor = "", director = "", creator = "", people } = params;
+  const format =
+    media === "movie" || media === "show" || media === "game" ? media : "all";
+  const genre =
+    format !== "all" && typeof params.genre === "string"
+      ? genreId(format, params.genre)
+      : undefined;
   const start: Filters = {
     ...initial,
     query: params.q ?? "",
-    media:
-      media === "movie" || media === "show" || media === "game" ? media : "all",
+    media: format,
+    genre: genre ? [genre] : [],
     roleQuery: { actor, director, creator },
   };
   return (
@@ -74,6 +81,8 @@ function Browse({
   const [draft, setDraft] = useState<Filters>();
   const [saved, setSaved] = useState<Saved[]>([]);
   const [people, setPeople] = useState(peopleFirst);
+  const titleSearch = useRef<Filters>(peopleFirst ? initial : start);
+  const peopleSearch = useRef<Filters>(peopleFirst ? start : initial);
   const [users, setUsers] = useState<DiscoveredUser[]>([]);
   const [hits, setHits] = useState<CatalogHit[]>([]);
   const [page, setPage] = useState(1);
@@ -192,6 +201,13 @@ function Browse({
   );
   const role = Object.values(filters.roleQuery).filter(Boolean).join(", ");
   const status = filters.status;
+  const genreLabel =
+    filters.media === "all"
+      ? ""
+      : Object.entries(genres[filters.media])
+          .filter(([, id]) => filters.genre.includes(id))
+          .map(([name]) => name)
+          .join(", ");
   const feedback = loading ? (
     <ActivityIndicator
       style={{ margin: 18 }}
@@ -241,15 +257,18 @@ function Browse({
             icon={people ? "movie-open-outline" : "account-multiple-outline"}
             accessibilityLabel={people ? "Browse titles" : "Find people"}
             onPress={() => {
+              if (people) peopleSearch.current = filters;
+              else titleSearch.current = filters;
               setPeople(!people);
-              apply(initial);
+              apply(people ? titleSearch.current : peopleSearch.current);
             }}
           />
         </View>
         {!people && (
           <MediaFilters
             value={(draft ?? filters).media}
-            onChange={(value) =>
+            onChange={(value) => {
+              if (value === (draft ?? filters).media) return;
               (draft ? setDraft : apply)({
                 ...(draft ?? filters),
                 media: value as Filters["media"],
@@ -257,8 +276,8 @@ function Browse({
                 excludeGenre: [],
                 status: undefined,
                 roleQuery: initial.roleQuery,
-              })
-            }
+              });
+            }}
           />
         )}
         {hasFilters && !people && !draft && (
@@ -273,7 +292,7 @@ function Browse({
               apply({ ...initial, media: filters.media, query: filters.query })
             }
           >
-            {role || status || "Filters active"}
+            {role || status || genreLabel || "Filters active"}
           </Chip>
         )}
       </View>
@@ -431,7 +450,7 @@ function Browse({
             </View>
           )}
           ListEmptyComponent={
-            !feedback ? (
+            !feedback && !more ? (
               <Empty
                 title="No matches"
                 text="Try a different title or widen the filters."

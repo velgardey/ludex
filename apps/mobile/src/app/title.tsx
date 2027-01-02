@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, Share, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { randomUUID } from "expo-crypto";
@@ -18,6 +18,7 @@ import { genreId, ratingLabel, type CatalogHit } from "@ludex/domain";
 import { FriendRatings } from "../FriendRatings";
 import { TitleChat } from "../features/TitleChat";
 import { GameAchievements } from "../features/GameAchievements";
+import { titleLink } from "../links/resolve";
 import { timerMinutes } from "../features/log/timer";
 import { useLudex } from "../state";
 import { Art, Cover, Empty, MotionPressable, ScriptHeading, styles } from "../ui";
@@ -28,7 +29,8 @@ export default function Title() {
 }
 
 function TitleDetail({ id }: { id: string }) {
-  const { catalog, library, client, queue, setNotice, session, pending, store } = useLudex();
+  const { catalog, library, client, queue, setNotice, session, pending, store, settings } =
+    useLudex();
   const [title, setTitle] = useState<CatalogHit | undefined>(catalog.find((t) => t.id === id));
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -39,7 +41,9 @@ function TitleDetail({ id }: { id: string }) {
   const [filter, setFilter] = useState<number>();
   const [related, setRelated] = useState<CatalogHit[]>();
   const [regionMenu, setRegionMenu] = useState(false);
-  const [region, setRegion] = useState("US");
+  const [regionOverride, setRegion] = useState<string>();
+  const homeRegion = String(settings.region || "US").toUpperCase();
+  const region = regionOverride ?? homeRegion;
   const [privateNote, setPrivateNote] = useState("");
   const media = title?.media;
   useEffect(() => {
@@ -63,29 +67,26 @@ function TitleDetail({ id }: { id: string }) {
   useEffect(() => {
     if (!media || !filter) return;
     let active = true;
-    client.browseCatalog({ media, genre: [filter] }).then(
-      (page) => {
-        if (active) setRelated(page.hits.filter((hit) => hit.id !== id));
-      },
-      (error) => {
-        if (active) {
-          setRelated([]);
-          setNotice(String(error));
-        }
-      },
-    );
+    client
+      .browseCatalog({ media, genre: [filter], region: media === "movie" ? homeRegion : undefined })
+      .then(
+        (page) => {
+          if (active) setRelated(page.hits.filter((hit) => hit.id !== id));
+        },
+        (error) => {
+          if (active) {
+            setRelated([]);
+            setNotice(String(error));
+          }
+        },
+      );
     return () => {
       active = false;
     };
-  }, [filter, id, media, client, setNotice]);
+  }, [filter, id, media, client, setNotice, homeRegion]);
   useEffect(() => {
     store?.draft<number>("timer:" + id).then(setTimer);
   }, [store, id]);
-  useEffect(() => {
-    store?.cached<Record<string, unknown>>("settings").then((saved) => {
-      if (saved) setRegion(String(saved.region ?? "US").toUpperCase());
-    });
-  }, [store]);
   const item = library.find((i) => i.titleId === id);
   useEffect(() => {
     setPrivateNote(item?.note ?? "");
@@ -139,6 +140,7 @@ function TitleDetail({ id }: { id: string }) {
       : item?.state === "active"
         ? activeLabel
         : item?.state;
+  const genre = title.genres?.find((name) => genreId(title.media, name) === filter);
   const trailers = title.trailers?.filter((trailer) => trailer.url.startsWith("https://")) ?? [];
   const play = (url: string) =>
     Linking.openURL(url).catch(() => setNotice("Could not open this trailer."));
@@ -249,16 +251,31 @@ function TitleDetail({ id }: { id: string }) {
             />
           )}
         </View>
-        {!item && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
           <Button
             compact
-            icon="tune"
-            onPress={() => setEditing(!editing)}
-            accessibilityState={{ expanded: editing }}
+            icon="share-variant-outline"
+            contentStyle={{ minHeight: 46 }}
+            onPress={() =>
+              Share.share({ message: title.title + "\n" + titleLink(id) }).catch(() =>
+                setNotice("Could not open sharing. Try again."),
+              )
+            }
           >
-            Library options
+            Share title
           </Button>
-        )}
+          {!item && (
+            <Button
+              compact
+              contentStyle={{ minHeight: 46 }}
+              icon="tune"
+              onPress={() => setEditing(!editing)}
+              accessibilityState={{ expanded: editing }}
+            >
+              Library options
+            </Button>
+          )}
+        </View>
         {editing && (
           <View style={styles.glass}>
             <ScriptHeading text="Your library" compact />
@@ -425,6 +442,19 @@ function TitleDetail({ id }: { id: string }) {
             );
           })}
         </View>
+        {filter && genre && (
+          <Button
+            mode="outlined"
+            icon="arrow-top-right"
+            contentStyle={{ minHeight: 46 }}
+            style={{ alignSelf: "flex-start", marginBottom: 12 }}
+            onPress={() =>
+              router.push({ pathname: "/(tabs)/discover", params: { media: title.media, genre } })
+            }
+          >
+            Browse all {genre}
+          </Button>
+        )}
         {filter && !related && <ActivityIndicator accessibilityLabel="Finding related titles" />}
         {filter && related?.length === 0 && (
           <Text style={styles.metadata}>No related titles available.</Text>
@@ -484,9 +514,8 @@ function TitleDetail({ id }: { id: string }) {
                   </Button>
                 }
               >
-                {Object.keys(title.watchProviders)
-                  .sort()
-                  .map((code) => (
+                {[...new Set([homeRegion, ...Object.keys(title.watchProviders).sort()])].map(
+                  (code) => (
                     <Menu.Item
                       key={code}
                       title={code}
@@ -495,7 +524,8 @@ function TitleDetail({ id }: { id: string }) {
                         setRegionMenu(false);
                       }}
                     />
-                  ))}
+                  ),
+                )}
               </Menu>
             </View>
             {(() => {

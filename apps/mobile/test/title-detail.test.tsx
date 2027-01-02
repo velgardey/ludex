@@ -1,4 +1,6 @@
 import React from "react";
+import { Share } from "react-native";
+import { titleLink } from "../src/links/resolve";
 import { fireEvent, fireEventAsync, renderAsync } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { PaperProvider } from "react-native-paper";
@@ -22,7 +24,8 @@ const film = {
   title: "North Sea",
   media: "movie",
   providerIds: {},
-  watchProviders: { US: { stream: ["Cinema"] } },
+  genres: ["Drama"],
+  watchProviders: { US: { stream: ["Cinema"] }, IN: { stream: ["Cinema India"] } },
   trailers: [{ url: "https://www.youtube.com/watch?v=abcdefghijk" }],
 };
 
@@ -30,8 +33,11 @@ function setup(saved = false, guest = false) {
   jest.mocked(useLudex).mockReturnValue({
     session: guest ? null : { user: { id: "reader" } },
     reducedMotion: true,
-    settings: { lowData: true },
-    client: { getTitle: jest.fn().mockResolvedValue(film) },
+    settings: { lowData: true, region: "IN" },
+    client: {
+      getTitle: jest.fn().mockResolvedValue(film),
+      browseCatalog: jest.fn().mockResolvedValue({ hits: [] }),
+    },
     library: saved ? [{ ...emptyLibrary(film.id), rating: 8.5, version: 3 }] : [],
     catalog: [film],
     pending: [],
@@ -49,7 +55,8 @@ beforeEach(() => jest.clearAllMocks());
 test("title opens on log, save, review, trailer and local streaming options", async () => {
   const screen = await setup();
   expect(screen.getByText("Play trailer")).toBeTruthy();
-  expect(screen.getByText("Cinema", { exact: false })).toBeTruthy();
+  expect(screen.getByLabelText("Streaming region, IN")).toBeTruthy();
+  expect(screen.getByText(/Cinema India/)).toBeTruthy();
   expect(screen.queryByLabelText("Private library note")).toBeNull();
   fireEvent.press(screen.getByLabelText("Log film"));
   expect(router.push).toHaveBeenCalledWith({ pathname: "/log", params: { id: "sea" } });
@@ -84,4 +91,30 @@ test("guest save starts authentication without queuing an edit", async () => {
   await fireEventAsync.press(screen.getByLabelText("Save for later"));
   expect(router.push).toHaveBeenCalledWith("/auth");
   expect(queue).not.toHaveBeenCalled();
+});
+
+test("a genre preview links into the regional catalog even if no related titles load", async () => {
+  const screen = await setup();
+  await fireEventAsync.press(screen.getByText("Drama"));
+  expect(jest.mocked(useLudex).mock.results[0].value.client.browseCatalog).toHaveBeenCalledWith({
+    media: "movie",
+    genre: [18],
+    region: "IN",
+  });
+  fireEvent.press(screen.getByText("Browse all Drama"));
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: "/(tabs)/discover",
+    params: { media: "movie", genre: "Drama" },
+  });
+});
+
+test("sharing sends only the title and web link, even from a rated library entry", async () => {
+  const share = jest.spyOn(Share, "share").mockResolvedValue({ action: Share.sharedAction });
+  try {
+    const screen = await setup(true);
+    await fireEventAsync.press(screen.getByText("Share title"));
+    expect(share).toHaveBeenCalledWith({ message: "North Sea\n" + titleLink("sea") });
+  } finally {
+    share.mockRestore();
+  }
 });

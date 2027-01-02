@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, renderAsync, waitFor } from "@testing-library/react-native";
 import { PaperProvider } from "react-native-paper";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useLudex } from "../src/state";
 import Discover from "../src/app/(tabs)/discover";
 import {
@@ -14,7 +14,7 @@ import {
 jest.mock("../src/state", () => ({ useLudex: jest.fn() }));
 jest.mock("expo-router", () => ({
   router: { push: jest.fn() },
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: jest.fn(() => ({})),
 }));
 
 const film = {
@@ -59,7 +59,12 @@ test("browse keeps controls compact and opens a filtered result or Luna", async 
       expect.objectContaining({ genre: [18] }),
     ),
   );
+  fireEvent.press(screen.getByLabelText("Find people"));
+  fireEvent.press(screen.getByLabelText("Browse titles"));
   fireEvent.press(await screen.findByLabelText("Open Moon, 2009"));
+  expect(browseCatalog).toHaveBeenLastCalledWith(
+    expect.objectContaining({ media: "movie", genre: [18] }),
+  );
   expect(router.push).toHaveBeenCalledWith({
     pathname: "/title",
     params: { id: "film" },
@@ -119,4 +124,29 @@ test("mixed title results respect sorting, rating, genre and library filters", (
       new Set(),
     ),
   ).toHaveLength(0);
+});
+
+test("a genre link opens Browse with the correct format and genre", async () => {
+  jest
+    .mocked(useLocalSearchParams)
+    .mockReturnValue({ media: "movie", genre: "Drama" });
+  const browseCatalog = jest
+    .fn()
+    .mockResolvedValue({ hits: [film], hasMore: false });
+  jest.mocked(useLudex).mockReturnValue({
+    client: { browseCatalog },
+    settings: { lowData: true, region: "IN" },
+    library: [],
+    reducedMotion: true,
+  } as unknown as ReturnType<typeof useLudex>);
+  const screen = await renderAsync(
+    <PaperProvider>
+      <Discover />
+    </PaperProvider>,
+  );
+  expect(await screen.findByLabelText("Open Moon, 2009")).toBeTruthy();
+  expect(screen.getByText("Drama")).toBeTruthy();
+  expect(browseCatalog).toHaveBeenCalledWith(
+    expect.objectContaining({ media: "movie", genre: [18], region: "IN" }),
+  );
 });

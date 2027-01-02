@@ -1,8 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { View, StyleSheet } from "react-native";
-import { Button, Checkbox, HelperText, ActivityIndicator, Text, TextInput } from "react-native-paper";
+import {
+  Button,
+  Checkbox,
+  HelperText,
+  ActivityIndicator,
+  Text,
+  TextInput,
+} from "react-native-paper";
 import { randomUUID } from "expo-crypto";
-import type { CatalogHit, LibraryItem, ProgressCommand, ProgressChange, Audience } from "@ludex/domain";
+import type {
+  CatalogHit,
+  LibraryItem,
+  ProgressCommand,
+  ProgressChange,
+  Audience,
+} from "@ludex/domain";
 import { buildLog, nextEpisodeId } from "./model";
 import { describeRun } from "@ludex/domain";
 import { MotionPressable, Art, styles } from "../../ui";
@@ -28,18 +41,24 @@ export type Draft = {
   selectedRunId: string;
 };
 export function LogForm({
-  title,
+  title: initialTitle,
+  reloadEpisodes,
   item,
   onSave,
   draft,
   onDraft,
 }: {
   title: CatalogHit;
+  reloadEpisodes?: () => Promise<CatalogHit>;
   item?: LibraryItem;
   onSave: (c: ProgressCommand) => Promise<void>;
   draft?: Partial<Draft>;
   onDraft?: (d: Draft) => void;
 }) {
+  const [refreshed, setRefreshed] = useState<CatalogHit>();
+  const [refreshing, setRefreshing] = useState(false);
+  const [episodeError, setEpisodeError] = useState("");
+  const title = refreshed ?? initialTitle;
   const [form, setForm] = useState<Draft>({
     kind:
       title.media === "movie"
@@ -60,11 +79,15 @@ export function LogForm({
     hideSpoilers: false,
     newRun: title.media === "movie" && !!item?.runs.some((run) => run.movieViewed),
     selectedRunId:
-      (title.media === "show" || title.media === "game") && item?.runs.length === 1 ? item.runs[0].id : "",
+      (title.media === "show" || title.media === "game") && item?.runs.length === 1
+        ? item.runs[0].id
+        : "",
     ...draft,
   });
   const [extras, setExtras] = useState(!!draft?.note || !!draft?.emulator);
-  const [timer, setTimer] = useState(draft?.kind === "session-started" || draft?.kind === "session-ended");
+  const [timer, setTimer] = useState(
+    draft?.kind === "session-started" || draft?.kind === "session-ended",
+  );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -129,6 +152,39 @@ export function LogForm({
     !form.newRun;
   const disabled =
     busy || saved || needsRun || (loggingEpisode && !episodes.some((e) => e.id === form.episodeId));
+  async function refreshEpisodes() {
+    if (!reloadEpisodes || refreshing) return;
+    setRefreshing(true);
+    setEpisodeError("");
+    try {
+      const detail = await reloadEpisodes();
+      const now = new Date().toISOString();
+      if (!detail.episodes?.some((e) => e.releasedAt && e.releasedAt <= now)) {
+        setEpisodeError("No released episodes found yet.");
+        return;
+      }
+      setRefreshed(detail);
+      setForm((previous) => {
+        if (
+          detail.episodes?.some(
+            (e) => e.id === previous.episodeId && e.releasedAt && e.releasedAt <= now,
+          )
+        )
+          return previous;
+        const next = nextEpisodeId(
+          detail,
+          previous.newRun ? undefined : item,
+          now,
+          previous.selectedRunId,
+        );
+        return { ...previous, episodeId: next ?? "" };
+      });
+    } catch {
+      setEpisodeError("Could not refresh episodes. Check your connection and retry.");
+    } finally {
+      setRefreshing(false);
+    }
+  }
   const selectKind = (kind: Draft["kind"]) => update({ kind });
   return (
     <View style={{ gap: 12 }}>
@@ -157,7 +213,9 @@ export function LogForm({
             value={form.kind}
             onChange={selectKind}
           />
-          <Text style={styles.metadata}>Starting or ending a session does not mark it complete.</Text>
+          <Text style={styles.metadata}>
+            Starting or ending a session does not mark it complete.
+          </Text>
         </>
       ) : choices.length > 1 ? (
         <ChoiceRow choices={choices} value={form.kind} onChange={selectKind} />
@@ -170,7 +228,26 @@ export function LogForm({
             run={form.newRun ? undefined : item?.runs.find((run) => run.id === form.selectedRunId)}
             onChange={(episodeId) => update({ episodeId })}
           />
-          {title.episodesPartial && <Text style={styles.metadata}>Only some seasons are available.</Text>}
+          {title.episodesPartial && (
+            <Text style={styles.metadata}>Only some seasons are available.</Text>
+          )}
+          {reloadEpisodes && (!episodes.length || title.episodesPartial) && (
+            <Button
+              icon="refresh"
+              mode="outlined"
+              loading={refreshing}
+              disabled={refreshing || busy}
+              onPress={refreshEpisodes}
+              contentStyle={{ minHeight: 46 }}
+            >
+              Refresh episodes
+            </Button>
+          )}
+          {!!episodeError && (
+            <Text accessibilityRole="alert" style={styles.metadata}>
+              {episodeError}
+            </Text>
+          )}
         </View>
       ) : null}
       {form.kind === "game-session" || form.kind === "story-completed" ? (
@@ -350,7 +427,12 @@ const sheet = StyleSheet.create({
     borderColor: "#86588f",
     borderTopColor: "#f3dfff88",
   },
-  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-evenly" },
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-evenly",
+  },
   primary: {
     flexDirection: "row",
     gap: 8,

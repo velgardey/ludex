@@ -64,3 +64,48 @@ test("a new show can be found, hydrated, rated and logged without opening title 
   );
   expect(store.removeDraft).toHaveBeenCalledWith("log:show");
 });
+
+test("episode lookup can be retried in place without losing a half-point rating", async () => {
+  const show = { id: "show", title: "Show", media: "show", providerIds: {} };
+  const client = {
+    getTitle: jest
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({
+        ...show,
+        episodes: [{ id: "e1", order: 1, releasedAt: "2020-01-01" }],
+      }),
+  };
+  const queue = jest.fn().mockResolvedValue(undefined);
+  jest.mocked(useLudex).mockReturnValue({
+    catalog: [show],
+    library: [],
+    client,
+    queue,
+    reducedMotion: true,
+    session: { user: { id: "reader" } },
+    settings: { lowData: true },
+  } as unknown as ReturnType<typeof useLudex>);
+  const screen = await renderAsync(
+    <PaperProvider>
+      <Log />
+    </PaperProvider>,
+  );
+  fireEvent.press(screen.getByLabelText(/^Log Show/));
+  const retry = await screen.findByText("Refresh episodes");
+  fireEvent(screen.getByLabelText("Rating, half points"), "accessibilityAction", {
+    nativeEvent: { actionName: "increment" },
+  });
+  fireEvent.press(retry);
+  await screen.findByText("Episode 1");
+  fireEvent.press(screen.getByText("Save log"));
+  await waitFor(() =>
+    expect(queue).toHaveBeenCalledWith(
+      "progress",
+      expect.objectContaining({
+        rating: 0.5,
+        change: expect.objectContaining({ episodeId: "e1" }),
+      }),
+    ),
+  );
+});

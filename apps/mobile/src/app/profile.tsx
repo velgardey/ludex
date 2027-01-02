@@ -18,7 +18,9 @@ export default function Profile() {
 function Member({ id }: { id: string }) {
   const { client, session, preview, setNotice, refresh } = useLudex();
   const [profile, setProfile] = useState<Showcase | null>(null);
-  const [name, setName] = useState("Showcase");
+  const [name, setName] = useState(
+    session && id === session.user.id ? session.user.displayName : "Showcase",
+  );
   const [status, setStatus] = useState<ViewerStatus>();
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -45,18 +47,17 @@ function Member({ id }: { id: string }) {
         if (active) setProfile(value);
       })
       .catch(fail);
-    if (session) {
+    if (session && id !== session.user.id) {
+      // Searching by ID also works for people beyond the first page.
       client
-        .socialStatus(id)
-        .then((value) => {
-          if (active) setStatus(value);
-        })
-        .catch(fail);
-      client
-        .discoverUsers()
-        .then((users) => {
-          if (active)
-            setName(users.find((u) => u.id === id)?.displayName ?? "Showcase");
+        .discoverUsers(id)
+        .then(async (users) => {
+          if (!active) return;
+          const person = users.find((u) => u.id === id);
+          if (person) setName(person.displayName);
+          const relationship =
+            person?.viewerStatus ?? (await client.socialStatus(id));
+          if (active) setStatus(relationship);
         })
         .catch(fail);
     }
@@ -65,7 +66,8 @@ function Member({ id }: { id: string }) {
     };
   }, [client, id, session, preview, setNotice, revision]);
   const friend = status?.friendship as
-    { status?: string; requestedBy?: string } | undefined;
+    | { status?: string; requestedBy?: string }
+    | undefined;
   const incoming = friend?.status === "pending" && friend.requestedBy === id;
   const action =
     friend?.status === "accepted"

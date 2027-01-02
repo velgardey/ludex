@@ -14,7 +14,10 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "other" }),
 }));
 jest.mock("../src/features/profile/ProfileView", () => ({
-  ProfileView: () => null,
+  ProfileView: ({ name }: { name: string }) => {
+    const { Text } = require("react-native");
+    return <Text>{name}</Text>;
+  },
 }));
 
 test("only an incoming request can be accepted, then the feed and profile refresh", async () => {
@@ -38,15 +41,13 @@ test("only an incoming request can be accepted, then the feed and profile refres
     setFriendship: jest.fn(),
     getTitle: jest.fn().mockResolvedValue({ id: "new" }),
   };
-  jest
-    .mocked(useLudex)
-    .mockReturnValue({
-      client,
-      catalog: [{ id: "saved" }],
-      session: { user: { id: "me" } },
-      refresh,
-      setNotice: jest.fn(),
-    } as unknown as ReturnType<typeof useLudex>);
+  jest.mocked(useLudex).mockReturnValue({
+    client,
+    catalog: [{ id: "saved" }],
+    session: { user: { id: "me" } },
+    refresh,
+    setNotice: jest.fn(),
+  } as unknown as ReturnType<typeof useLudex>);
   const screen = await renderAsync(
     <PaperProvider>
       <Profile />
@@ -60,4 +61,37 @@ test("only an incoming request can be accepted, then the feed and profile refres
   expect(refresh).toHaveBeenCalledWith(true);
   expect(await screen.findByText("Remove friend")).toBeTruthy();
   expect(screen.queryByText("Decline")).toBeNull();
+});
+
+test("member lookup targets the profile ID and reuses the returned relationship", async () => {
+  const client = {
+    discoverUsers: jest.fn().mockResolvedValue([
+      {
+        id: "other",
+        displayName: "Zoya",
+        viewerStatus: {
+          following: true,
+          followers: 42,
+          followingCount: 3,
+        },
+      },
+    ]),
+    socialStatus: jest.fn(),
+    readShowcase: async () => null,
+  };
+  jest.mocked(useLudex).mockReturnValue({
+    client,
+    catalog: [],
+    session: { user: { id: "me" } },
+    setNotice: jest.fn(),
+  } as unknown as ReturnType<typeof useLudex>);
+  const screen = await renderAsync(
+    <PaperProvider>
+      <Profile />
+    </PaperProvider>,
+  );
+  expect(await screen.findByText("Zoya")).toBeTruthy();
+  expect(screen.getByText("Unfollow")).toBeTruthy();
+  expect(client.discoverUsers).toHaveBeenCalledWith("other");
+  expect(client.socialStatus).not.toHaveBeenCalled();
 });
