@@ -15,7 +15,7 @@ func TestDiscoveryIncludesViewerStatusWithOneConnection(t *testing.T) {
 	for _, query := range []string{
 		`INSERT INTO users(id,display_name,email)
 		 SELECT gen_random_uuid(), 'Name' || lpad(n::text, 2, '0'), n::text || '@example.test'
-		 FROM generate_series(0,52) n`,
+		 FROM generate_series(0,53) n`,
 		`INSERT INTO blocks(blocker_id,blocked_id)
 		 SELECT a.id,b.id FROM users a, users b WHERE (a.display_name,b.display_name) IN (('Name00','Name01'),('Name02','Name00'))`,
 		`INSERT INTO follows(follower_id,target_id)
@@ -37,6 +37,17 @@ func TestDiscoveryIncludesViewerStatusWithOneConnection(t *testing.T) {
 	users, err := app.discoverUsers(ctx, viewer, "name")
 	if err != nil || len(users) != 50 || users[0].DisplayName != "Name03" || users[49].DisplayName != "Name52" {
 		t.Fatalf("discovered %d users after filtering: %v", len(users), err)
+	}
+	// Profile links must resolve even when the member is outside the first page.
+	for _, name := range []string{"Name01", "Name02", "Name53"} {
+		var id string
+		if err := pool.QueryRow(ctx, "SELECT id::text FROM users WHERE display_name=$1", name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		matches, err := app.discoverUsers(ctx, viewer, id)
+		if err != nil || (name == "Name53" && (len(matches) != 1 || matches[0].ID != id)) || (name != "Name53" && len(matches) != 0) {
+			t.Fatalf("profile lookup for %s returned %d matches: %v", name, len(matches), err)
+		}
 	}
 	for _, user := range users[:3] {
 		want, err := app.socialStatus(ctx, viewer, user.ID)

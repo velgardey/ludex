@@ -1,7 +1,7 @@
 "use client";
 import { posterMotion } from "../posterMotion";
-import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, BookmarkSimple, CaretDown, Check, FilmSlate, GameController, SlidersHorizontal, Star, Television, X } from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, BookmarkSimple, CaretDown, Check, FilmSlate, GameController, MagnifyingGlass, SlidersHorizontal, Star, Television, X } from "@phosphor-icons/react";
 import type { BrowseQuery, CatalogHit, LibraryItem, LudexClient } from "@ludex/client";
 import { genreId, recommendBacklog } from "@ludex/domain";
 import { genres, languages, mergeTitles, networks, platforms, quickGenres, regions, sortChoices, statuses, toggleId } from "../browse";
@@ -14,6 +14,7 @@ type Props = {
   client: LudexClient;
   catalog: CatalogHit[];
   library: LibraryItem[];
+  onSave?: (title: CatalogHit) => void;
   onTitle: (title: CatalogHit) => void;
 };
 const formats = [
@@ -88,6 +89,9 @@ function choiceName(options: Record<string, number | string>, id?: number | stri
 
 export function Browse({ initialQuery, ...props }: Props) {
   const [query, setQuery] = useState<BrowseQuery>(initialQuery ?? { media: "movie" });
+  const [search, setSearch] = useState("");
+  const term = search.trim();
+  const searchInput = useRef<HTMLInputElement>(null);
   const [allGenres, setAllGenres] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [exclude, setExclude] = useState<number[]>([]);
@@ -156,19 +160,29 @@ export function Browse({ initialQuery, ...props }: Props) {
       </div>
       <div className={styles.controls}>
         <div className={styles.fields}>
-          <Field label="Genre" value="" onChange={id => toggleGenre(Number(id))}>
-            <option value="" disabled>{genre.length ? `Any of ${genre.length} selected` : "All genres"}</option>
-            {Object.entries(genres[media]).sort(([a], [b]) => a.localeCompare(b)).map(([name, id]) =>
-              <option key={id} value={id} disabled={genre.includes(id)}>{name}</option>)}
-          </Field>
-          <Field label="Sort by" value={sort ?? "popular"} onChange={v => update({ sort: v as BrowseQuery["sort"] })}>
-            {Object.entries(sortChoices).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </Field>
-          <button className={styles.toggle} aria-expanded={expanded} aria-controls="browse-filters" onClick={() => setExpanded(!expanded)}>
-            <SlidersHorizontal size={19} /> Filters{moreCount ? ` (${moreCount})` : ""}
-          </button>
+          <div className={styles.search}>
+            <MagnifyingGlass size={18} aria-hidden />
+            <input ref={searchInput} aria-label="Find a title" placeholder={`Search ${formats.find(([id]) => id === media)?.[1].toLowerCase()}`}
+              maxLength={120} value={search} onChange={e => setSearch(e.target.value)}
+              onKeyDown={e => { if (e.key === "Escape" && search) { e.stopPropagation(); setSearch(""); } }} />
+            {search && <button aria-label="Clear search" onClick={() => { setSearch(""); searchInput.current?.focus(); }}><X size={18} /></button>}
+          </div>
+          {!term && <>
+            <Field label="Genre" value="" onChange={id => toggleGenre(Number(id))}>
+              <option value="" disabled>{genre.length ? `Any of ${genre.length} selected` : "All genres"}</option>
+              {Object.entries(genres[media]).sort(([a], [b]) => a.localeCompare(b)).map(([name, id]) =>
+                <option key={id} value={id} disabled={genre.includes(id)}>{name}</option>)}
+            </Field>
+            <Field label="Sort by" value={sort ?? "popular"} onChange={v => update({ sort: v as BrowseQuery["sort"] })}>
+              {Object.entries(sortChoices).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </Field>
+            <button className={styles.toggle} aria-expanded={expanded} aria-controls="browse-filters" onClick={() => setExpanded(!expanded)}>
+              <SlidersHorizontal size={19} /> Filters{moreCount ? ` (${moreCount})` : ""}
+            </button>
+          </>}
         </div>
-        <div className={styles.genres} role="group" aria-label="Quick genres">
+        <div hidden={!!term}>
+        <div className={styles.genres} data-expanded={allGenres} role="group" aria-label="Quick genres">
           {visibleGenres.map(name => {
             const id = genres[media][name];
             const selected = genre.includes(id);
@@ -222,10 +236,10 @@ export function Browse({ initialQuery, ...props }: Props) {
             {Object.entries(genres[media]).map(([name,id])=><option value={id} key={id} disabled={exclude.includes(id)}>{name}</option>)}
           </Field>
           {props.owner && <label className={styles.hide}><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/>For you · new titles</label>}
-          <label className={styles.hide}>
+          {props.owner && <label className={styles.hide}>
             <input type="checkbox" checked={hideSaved} onChange={e => setHideSaved(e.target.checked)} />
             Hide my library
-          </label>
+          </label>}
           </div>
           {props.owner && <div className={styles.tags}>
             <button onClick={remember}>Save these filters</button>
@@ -261,19 +275,33 @@ export function Browse({ initialQuery, ...props }: Props) {
             })}
             <button onClick={reset}>Reset filters</button>
           </div>}
+        </div>
       </div>
-      <Results key={JSON.stringify(query)} {...props} query={query} hideSaved={hideSaved} exclude={exclude} personal={personal} />
+      <div hidden={!!term}>
+        <Results key={JSON.stringify(query)} {...props} query={query} hideSaved={hideSaved} exclude={exclude} personal={personal} />
+      </div>
+      {term && <Results key={media + ":" + term} {...props} query={query} term={term} hideSaved={false} exclude={[]} personal={false} />}
     </section>
   );
 }
 
-function Results({ client, query, library, catalog, onTitle, hideSaved, exclude, personal }: Props & { exclude: number[]; personal:boolean; query: BrowseQuery; hideSaved: boolean }) {
+function Results({ client, query, library, catalog, onTitle, onSave, owner, hideSaved, exclude, personal, term }: Props & { term?: string; exclude: number[]; personal:boolean; query: BrowseQuery; hideSaved: boolean }) {
   const [hits, setHits] = useState<CatalogHit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [request, setRequest] = useState({ page: 1 });
   useEffect(() => {
     let current = true;
+    if (term) {
+      const timer = setTimeout(() => {
+        client.searchCatalog({ text: term, media: query.media }).then(results => {
+          if (!current) return;
+          setHits(results);
+          setState("ready");
+        }).catch(() => { if (current) setState("error"); });
+      }, 250);
+      return () => { current = false; clearTimeout(timer); };
+    }
     client.browseCatalog({ ...query, page: request.page }).then(result => {
       if (!current) return;
       setHits(prev => mergeTitles(request.page === 1 ? [] : prev, result.hits));
@@ -283,10 +311,11 @@ function Results({ client, query, library, catalog, onTitle, hideSaved, exclude,
       if (current) setState("error");
     });
     return () => { current = false; };
-  }, [client, query, request]);
+  }, [client, query, request, term]);
 
   const saved = new Set(library.filter(t => !t.archived).map(t => t.titleId));
-  const preview = state === "error" && request.page === 1 && !Object.keys(query).some(key => key !== "media" && query[key as keyof BrowseQuery] !== undefined);
+  const known = new Set(library.map(t => t.titleId));
+  const preview = !term && state === "error" && request.page === 1 && !Object.keys(query).some(key => key !== "media" && query[key as keyof BrowseQuery] !== undefined);
   const source = preview ? catalog.filter(t => t.media === query.media) : hits;
   const [skipped, setSkipped] = useState<string[]>([]);
   const ranked = useMemo(()=>personal ? recommendBacklog(library,catalog,source) : null,[personal,library,catalog,source]);
@@ -305,6 +334,7 @@ function Results({ client, query, library, catalog, onTitle, hideSaved, exclude,
           <><span>Couldn’t load {request.page > 1 ? "more titles" : "the catalog"}.{preview && visible.length > 0 ? " Showing cached titles." : ""}</span>
           <button onClick={() => load(request.page)}>Try again</button></> :
           visible.length ? `${visible.length} ${visible.length === 1 ? "title" : "titles"} shown` :
+          term ? "No matches. Try a different spelling or format." :
           hits.length ? "No matches in the loaded titles. Change a filter or load more." :
           hasMore ? "No matches on these pages. Load more to keep looking." :
           "No matches. Try removing a filter or widening the year range."}
@@ -314,6 +344,8 @@ function Results({ client, query, library, catalog, onTitle, hideSaved, exclude,
         {skipped.length > 0 && <button onClick={() => setSkipped([])}>Restore skipped titles ({skipped.length})</button>}
       </div>}
       <ul className={styles.grid}>
+        {state === "loading" && request.page === 1 && Array.from({length: 6}, (_, i) =>
+          <li key={i} className={styles.skeleton} aria-hidden />)}
         {visible.map(t => (
           <li key={t.id}>
             <button className={styles.title} {...posterMotion} onClick={() => onTitle(t)}>
@@ -328,6 +360,10 @@ function Results({ client, query, library, catalog, onTitle, hideSaved, exclude,
                 {t.rating != null && <span><Star size={13} weight="fill" aria-label="Rating" />{t.rating.toFixed(1)}</span>}
               </span>
             </button>
+            {owner && onSave && !known.has(t.id) &&
+              <button className={styles.bookmark} onClick={() => onSave(t)} aria-label={`Save for later · ${t.title}`} title="Save for later">
+                <BookmarkSimple size={20} weight="bold" />
+              </button>}
             {ranked && <button className={styles.skip} aria-label={"Skip " + t.title + " for now"}
               onClick={() => setSkipped(ids => [...ids, t.id])}>Skip for now</button>}
           </li>

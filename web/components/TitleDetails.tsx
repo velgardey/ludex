@@ -8,6 +8,7 @@ import {
   BookmarkSimple,
   ChatsCircle,
   Check,
+  LinkSimple,
   Play,
   Plus,
   Star,
@@ -16,6 +17,7 @@ import {
 import { genreId, ratingLabel } from "@ludex/domain";
 import { platforms } from "../browse";
 import { GameAchievements } from "./GameAchievements";
+import { progressLabel } from "./Library";
 import { FriendRatings } from "./FriendRatings";
 import type {
   User,
@@ -217,6 +219,17 @@ export function TitleDetails({
   );
   const [attempt, retry] = useState(0);
   const [playing, toggle] = useState(false);
+  const [share, setShare] = useState("");
+  async function copyLink() {
+    const link = new URL("/title/", window.location.origin);
+    link.searchParams.set("id", summary.id);
+    try {
+      await navigator.clipboard.writeText(link.href);
+      setShare("copied");
+    } catch {
+      setShare(link.href);
+    }
+  }
   useEffect(() => {
     if (hydrated) return;
     let active = true;
@@ -338,6 +351,11 @@ export function TitleDetails({
             </div>
           </div>
           <div className={s.body}>
+            {item && <div className={s.progress}>
+              <strong>{item.archived ? "Archived" : item.state === "active" ? (media === "game" ? "Playing" : "Watching") : item.state}</strong>
+              {progressLabel(media, item)}
+              {item.rating != null && <span><Star weight="fill" aria-hidden /> You rated it {item.rating}</span>}
+            </div>}
             <div className={s.actions}>
               <button className="button" onClick={() => onLog(t)}>
                 <Plus size={17} />
@@ -354,7 +372,7 @@ export function TitleDetails({
                 disabled={!!item}
               >
                 {item ? <Check /> : <BookmarkSimple />}
-                {item ? "In library" : "Save for later"}
+                {item?.archived ? "Archived" : item ? "In library" : "Save for later"}
               </button>
               <button className="button secondary" onClick={() => onReview(t)}>
                 Write a review
@@ -443,6 +461,24 @@ export function TitleDetails({
             {t.episodesPartial && <p role="status">Some seasons could not load. Reopen this series to retry.</p>}
             {t.tagline && <p className={s.tagline}>{t.tagline}</p>}
             {t.synopsis && <p className={s.synopsis}>{t.synopsis}</p>}
+            <div className={s.shortcuts}>
+              <button className="talk-about" onClick={() => onTalk(t)}>
+                <ChatsCircle size={22} /> Chat about this {kind}{" "}
+                <ArrowUpRight size={17} />
+              </button>
+              <button className={s.copy} onClick={copyLink}>
+                {share === "copied" ? <Check /> : <LinkSimple />}<span aria-live="polite">{share === "copied" ? "Link copied" : "Copy link"}</span>
+              </button>
+              {(item?.state === "active" || item?.state === "paused") && (
+                <button className="journal-question" onClick={onResume}>
+                  Where did I leave off?
+                </button>
+              )}
+            </div>
+            {share && share !== "copied" && (
+              <input aria-label="Title link" className={s.shareLink} readOnly value={share} onFocus={e => e.target.select()} />
+            )}
+            {media !== "game" && result && <Availability owner={viewerId} title={t} region={region} />}
             <dl className={s.credits}>
               {(
                 [
@@ -485,39 +521,8 @@ export function TitleDetails({
                 ) : null,
               )}
             </dl>
-            <div className={s.shortcuts}>
-              <button className="talk-about" onClick={() => onTalk(t)}>
-                <ChatsCircle size={22} /> Chat about this {kind}{" "}
-                <ArrowUpRight size={17} />
-              </button>
-              {(item?.state === "active" || item?.state === "paused") && (
-                <button className="journal-question" onClick={onResume}>
-                  Where did I leave off?
-                </button>
-              )}
-            </div>
             {media === "game" ? (
               <section>
-                {onAchievementsChanged && (
-                  <GameAchievements
-                    key={t.id}
-                    title={t}
-                    item={item}
-                    client={client}
-                    onRefresh={onAchievementsChanged}
-                  />
-                )}
-                {t.timeToBeat && <>
-                  <h3>Time to finish</h3>
-                  <div className={s.tags}>
-                    {([["Quick",t.timeToBeat.hastily],["Typical",t.timeToBeat.normally],["Completionist",t.timeToBeat.completely]] as const).map(([label,hours])=>hours ? <span key={label}>{label} · {hours} h</span>:null)}
-                  </div>
-                  <small>IGDB estimates{t.timeToBeat.count ? " · "+t.timeToBeat.count+" submissions" : ""}</small>
-                </>}
-                {!!t.multiplayerModes?.length && <>
-                  <h3>Play together</h3>
-                  {t.multiplayerModes.map((mode,i)=><p key={i}>{[mode.platform, mode.offlineCoop && "Local co-op"+(mode.offlineMax?" · up to "+mode.offlineMax:""), mode.onlineCoop && "Online co-op"+(mode.onlineMax?" · up to "+mode.onlineMax:""), mode.splitScreen && "Split screen"].filter(Boolean).join(" · ")}</p>)}
-                </>}
                 <h3>Play on</h3>
                 <div className={s.tags}>
                   {(t.platforms?.length
@@ -539,10 +544,28 @@ export function TitleDetails({
                     );
                   })}
                 </div>
+                {onAchievementsChanged && (
+                  <GameAchievements
+                    key={t.id}
+                    title={t}
+                    item={item}
+                    client={client}
+                    onRefresh={onAchievementsChanged}
+                  />
+                )}
+                {t.timeToBeat && <>
+                  <h3>Time to finish</h3>
+                  <div className={s.tags}>
+                    {([["Quick",t.timeToBeat.hastily],["Typical",t.timeToBeat.normally],["Completionist",t.timeToBeat.completely]] as const).map(([label,hours])=>hours ? <span key={label}>{label} · {hours} h</span>:null)}
+                  </div>
+                  <small>IGDB estimates{t.timeToBeat.count ? " · "+t.timeToBeat.count+" submissions" : ""}</small>
+                </>}
+                {!!t.multiplayerModes?.length && <>
+                  <h3>Play together</h3>
+                  {t.multiplayerModes.map((mode,i)=><p key={i}>{[mode.platform, mode.offlineCoop && "Local co-op"+(mode.offlineMax?" · up to "+mode.offlineMax:""), mode.onlineCoop && "Online co-op"+(mode.onlineMax?" · up to "+mode.onlineMax:""), mode.splitScreen && "Split screen"].filter(Boolean).join(" · ")}</p>)}
+                </>}
               </section>
-            ) : (
-              result && <Availability owner={viewerId} title={t} region={region} />
-            )}
+            ) : null}
             {!!t.cast?.length && media !== "game" && (
               <section>
                 <h3>Cast</h3>

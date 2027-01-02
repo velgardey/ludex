@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef } from "react";
 import {
   Pressable,
+  TextInput,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -156,8 +157,15 @@ export function JournalBar({ title }: { title: string }) {
   const narrow = width < 350 || fontScale > 1.25;
   return (
     <Appbar.Header style={styles.appbar}>
-      <View style={{ flex: 1, paddingLeft: 12 }}>
-        <ScriptHeading text={title} compact />
+      <View style={{ flex: 1, paddingLeft: 16, paddingRight: 4 }}>
+        <Text accessibilityRole="header" accessibilityLabel={title} numberOfLines={1} adjustsFontSizeToFit
+          style={{ ...font.bold, fontSize: 26, color: colors.pearl, letterSpacing: -1 }}>
+          {title === "Feed" ? "Your " : title}
+          <Text style={{ ...font.script, fontSize: 29, color: "#FFBAA9", textDecorationLine: "underline", letterSpacing: 0 }}>
+            {title === "Feed" ? "feed" : title === "Browse" && !narrow ? " titles" : ""}
+          </Text>
+          {(title !== "Feed" && (title !== "Browse" || narrow)) && <Text style={{color: colors.lime}}>.</Text>}
+        </Text>
       </View>
       <MotionPressable
         accessibilityRole="button"
@@ -259,7 +267,7 @@ export function Page({
         <PageMotionContext.Provider value={{ scrollY, enabled: motionEnabled }}>
           {subtitle ? <Text style={styles.metadata}>{subtitle}</Text> : null}
           {children}
-          <View style={{ height: 92 }} />
+          {!tab && <View style={{ height: 32 }} />}
         </PageMotionContext.Provider>
       </Animated.ScrollView>
     </View>
@@ -300,22 +308,32 @@ export function Art({
     >
       {!decorative && (
         <LinearGradient
-          colors={["#4B2D52", "#22142F"]}
+          colors={title.media === "game" ? ["#37625C", "#102534", "#1D4643"]
+            : title.media === "show" ? ["#565687", "#1C183A", "#403269"]
+            : ["#773560", "#26172E", "#78394B"]}
+          start={{ x: 0.25, y: 0 }}
+          end={{ x: 0, y: 1 }}
           style={styles.placeholder}
         >
           <Text
             numberOfLines={3}
+            adjustsFontSizeToFit
+            accessible={false}
             style={[
               styles.script,
               {
                 textAlign: "center",
-                fontSize: wide ? 26 : 19,
-                lineHeight: wide ? 34 : 25,
+                fontSize: wide ? 28 : title.title.length > 22 ? 20 : 25,
+                lineHeight: wide ? 38 : title.title.length > 22 ? 26 : 32,
+                textDecorationLine: "none",
+                color: "#FFF5E8",
+                transform: [{ rotate: "-5deg" }],
               },
             ]}
           >
             {title.title}
           </Text>
+          <View style={{ marginTop: 4, height: 3, width: "70%", borderRadius: 3, backgroundColor: "#FFC39F", transform: [{rotate: "-5deg"}] }} />
         </LinearGradient>
       )}
       {uri && uri !== failedUri && !settings.lowData && (
@@ -570,22 +588,26 @@ export function Empty({
   );
 }
 
-export function LogButton() {
+export function JournalSearch({ value, placeholder, onChangeText }: {
+  value: string;
+  placeholder: string;
+  onChangeText: (text: string) => void;
+}) {
+  const field = useRef<TextInput>(null);
+  const [focused, setFocused] = React.useState(false);
   return (
-    <View style={styles.logButton}>
-      <MotionPressable
-        accessibilityRole="button"
-        accessibilityLabel="Log a film, show or game"
-        onPress={() => router.push("/log")}
-      >
-        <LinearGradient
-          colors={["#FFAF9C", "#FF806D", "#FF735F"]}
-          style={styles.logSurface}
-        >
-          <Icon source="plus" size={22} color={colors.ink} />
-          <Text style={{ ...font.bold, color: colors.ink }}>Log</Text>
-        </LinearGradient>
-      </MotionPressable>
+    <View style={[styles.search, styles.field, focused && { borderColor: colors.coral }]}>
+      <Icon source="magnify" size={21} color={colors.muted} />
+      <TextInput ref={field} accessibilityLabel={placeholder} placeholder={placeholder}
+        value={value} onChangeText={onChangeText} placeholderTextColor={colors.muted}
+        returnKeyType="search" autoCorrect={false} selectionColor={colors.coral}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        style={{ ...font.medium, flex: 1, color: colors.pearl, fontSize: 14, paddingVertical: 9, paddingHorizontal: 8 }} />
+      {!!value && <Pressable accessibilityLabel="Clear search" accessibilityRole="button"
+        onPress={() => { onChangeText(""); field.current?.focus(); }}
+        style={{ height: 46, width: 44, alignItems: "center", justifyContent: "center" }}>
+        <Icon source="close" size={18} color={colors.pearl} />
+      </Pressable>}
     </View>
   );
 }
@@ -600,7 +622,7 @@ export function MediaFilters({
   return (
     <View style={styles.filters}>
       {[
-        ["all", "All media"],
+        ["all", "All"],
         ["movie", "Films"],
         ["show", "TV"],
         ["game", "Games"],
@@ -619,7 +641,7 @@ export function MediaFilters({
           <LinearGradient
             pointerEvents="none"
             colors={
-              v === value ? ["#FFF0FA", "#E3C3FA"] : ["#FFFFFF12", "#160D2029"]
+              v === value ? ["#FFF0FA", "#E3C3FA"] : ["transparent", "transparent"]
             }
             style={StyleSheet.absoluteFill}
           />
@@ -675,7 +697,7 @@ export const styles = StyleSheet.create({
     borderColor: "#D9AAF644",
     borderTopColor: "#FFE8FF88",
   },
-  content: { paddingHorizontal: 18, paddingTop: 2, paddingBottom: 20 },
+  content: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 20 },
   metadata: {
     ...type.metadata,
     fontSize: 12,
@@ -784,37 +806,20 @@ export const styles = StyleSheet.create({
     marginTop: 20,
     backgroundColor: colors.coral,
   },
-  logButton: {
-    position: "absolute",
-    bottom: 18,
-    right: 20,
-    backgroundColor: colors.coral,
-    borderRadius: 28,
-    elevation: 8,
-    shadowColor: colors.coral,
-  },
-  logSurface: {
-    flexDirection: "row",
-    gap: 6,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 19,
-    minHeight: 54,
-    borderRadius: 28,
-    borderTopColor: "#fff1daaf",
-    borderTopWidth: 1.5,
-  },
   pressed: { opacity: 0.75 },
   filters: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
-    gap: 6,
+    gap: 3,
+    padding: 4,
+    borderRadius: 26,
+    backgroundColor: "#291932",
     marginBottom: 10,
   },
   filterChip: {
-    minHeight: 48,
-    minWidth: 48,
+    minHeight: 44,
+    minWidth: 54,
     paddingHorizontal: 9,
     paddingVertical: 8,
     justifyContent: "center",
@@ -829,10 +834,15 @@ export const styles = StyleSheet.create({
     borderColor: colors.pearl,
   },
   idleFilterChip: {
-    backgroundColor: colors.surface,
-    borderColor: colors.outline,
+    backgroundColor: "transparent",
+    borderColor: "transparent",
+    borderTopColor: "transparent",
   },
   filterLabel: { ...font.semibold, fontSize: 13, letterSpacing: 0 },
+  toolbar: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 10 },
+  tool: { margin: 0, width: 48, height: 48, borderRadius: 17, backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.outline, borderTopColor: "#F3DFFF66" },
+  field: { flex: 1, flexDirection: "row", alignItems: "center", minHeight: 48, paddingLeft: 12, marginBottom: 0 },
   search: {
     marginBottom: 16,
     borderRadius: 18,

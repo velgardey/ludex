@@ -1,5 +1,5 @@
 "use client";
-import { posterMotion } from "./posterMotion";
+import { Discover } from "./components/Discover";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
@@ -26,7 +26,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
-import type { Activity, BrowseQuery, CatalogHit, Showcase, User } from "@ludex/client";
+import type { Activity, BrowseQuery, CatalogHit, DiscoveredUser, Showcase, User } from "@ludex/client";
 import { useLudex } from "./hooks/useLudex";
 import {
   Collections,
@@ -99,14 +99,12 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     [logTitle, setLogTitle] = useState<CatalogHit | null>(null),
     [browseQuery, setBrowseQuery] = useState<BrowseQuery>(),
     [detail, setDetail] = useState<CatalogHit | null>(null),
-    [profileUser, setProfileUser] = useState<User | null>(null),
+    [profileId, setProfileId] = useState<string | null>(null),
+    [profileUnavailable, setProfileUnavailable] = useState(false),
+    [profileUser, setProfileUser] = useState<DiscoveredUser | null>(null),
     [editing, setEditing] = useState(false),
     [toast, setToast] = useState(""),
-    [search, setSearch] = useState(""),
-    [media, setMedia] = useState("All"),
-    [searchTitles, setSearchTitles] = useState<CatalogHit[] | null>(null),
-    [searchPending, setSearchPending] = useState(false),
-    [searchError, setSearchError] = useState(""),
+    [findPeople, setFindPeople] = useState(false),
     [discussion, setDiscussion] = useState<Activity | null>(null),
     [replies, setReplies] = useState<
       { id: string; text?: string; author: User; detailHidden: boolean }[]
@@ -182,9 +180,6 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       active = false;
     };
   }, [notifications, session, client]);
-  const followed = Object.keys(data.social).filter(
-    (id) => data.social[id].following,
-  );
   useEffect(() => {
     let active = true;
     if (!session) return;
@@ -213,6 +208,8 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       const name = window.location.pathname.split("/")[1] || "feed";
       setPage(name as Page);
       setPlanId(new URLSearchParams(window.location.search).get("planId") ?? undefined);
+      setProfileId(new URLSearchParams(window.location.search).get("u"));
+      setProfileUnavailable(false);
       setProfileUser(null);
       setProfileShowcase(null);
     };
@@ -243,26 +240,36 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
           if (active) setToast(e.message);
         });
     if (initialPage === "profile" && q.get("u")) {
-      const id = q.get("u")!;
-      client
-        .discoverUsers()
-        .then(
-          (users) =>
-            active && setProfileUser(users.find((u) => u.id === id) ?? null),
-        );
-      client
-        .readShowcase(id)
-        .then((value) => {
-          if (active) setProfileShowcase(value);
-        })
-        .catch((e) => {
-          if (active) setToast(e.message);
-        });
+      queueMicrotask(() => { if (active) setProfileId(q.get("u")); });
     }
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [data.ready, client, initialPage]);
+
+  const visiting = page === "profile" && profileId && profileId !== session?.user.id ? profileId : null;
+  useEffect(() => {
+    if (!visiting || !session) return;
+    let active = true;
+    // The first page already has relationship data for the most common visits.
+    const listed = people.find(u => u.id === visiting);
+    const lookup = listed ? Promise.resolve([listed]) : client.discoverUsers(visiting);
+    lookup.then(users => {
+      if (!active) return;
+      const user = users.find(u => u.id === visiting);
+      setProfileUser(user ?? null);
+      setProfileUnavailable(!user);
+    }).catch(() => { if (active) setProfileUnavailable(true); });
+    return () => { active = false; };
+  }, [client, session, visiting, people]);
+
+  useEffect(() => {
+    if (!visiting || !session) return;
+    let active = true;
+    client.readShowcase(visiting).then(
+      value => { if (active) setProfileShowcase(value); },
+      () => { if (active) setToast("Could not load this showcase."); },
+    );
+    return () => { active = false; };
+  }, [client, visiting, session]);
   useEffect(() => {
     if (!toast) return;
     const timeout = setTimeout(() => setToast(""), 4500);
@@ -304,11 +311,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     scrollPositions.current[page] = window.scrollY;
     setPage(next);
     document.getElementById("journal")?.focus({ preventScroll: true });
-    setMedia("All");
-    setSearch("");
-    setSearchTitles(null);
-    setSearchPending(false);
-    setSearchError("");
+    setFindPeople(false);
+    setProfileId(null);
+    setProfileUnavailable(false);
     setProfileUser(null);
     setProfileShowcase(null);
     window.history.pushState(null, "", next === "feed" ? "/" : `/${next}/` + (selectedPlan ? "?planId="+encodeURIComponent(selectedPlan) : ""));
@@ -360,6 +365,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     );
   const openProfile = (u: User) => {
     if (!u) return;
+    setProfileId(u.id);
+    setProfileUnavailable(false);
+    setProfileShowcase(null);
     setProfileUser(u);
     setPage("profile");
     window.history.pushState(
@@ -367,26 +375,18 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       "",
       `/profile/?u=${encodeURIComponent(u.id)}`,
     );
-    const owner = accountToken.current;
-    client
-      .readShowcase(u.id)
-      .then((value) => {
-        if (owner === accountToken.current) setProfileShowcase(value);
-      })
-      .catch((e) => {
-        if (owner === accountToken.current) notify(e.message);
-      });
     window.scrollTo({ top: 0, behavior: "instant" });
   };
-  const follow = (u: User) =>
+  const follows = (u: DiscoveredUser) => data.social[u.id]?.following ?? u.viewerStatus?.following ?? false;
+  const follow = (u: DiscoveredUser) =>
     requireAccount(
       () =>
         void run(
           async () => {
-            const isFollowing = followed.includes(u.id);
+            const isFollowing = follows(u);
             await client.follow(u.id, !isFollowing);
           },
-          followed.includes(u.id)
+          follows(u)
             ? `Unfollowed ${u.displayName}`
             : `Following ${u.displayName}`,
         ),
@@ -406,62 +406,17 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
     setReplies([]);
     setDiscussion(activity);
   };
-  function updateSearch(query: string, format: string) {
-    if (query === search && format === media) return;
-    setSearch(query);
-    setMedia(format);
-    setSearchTitles(null);
-    setSearchError("");
-    setSearchPending(true);
+  function openSearch(peopleOnly = false) {
+    if (page !== "discover") go("discover");
+    setFindPeople(peopleOnly);
+    requestAnimationFrame(() => {
+      const field = document.getElementById("catalog-query");
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: "center" });
+    });
   }
-  const activeProfile = profileUser ?? session?.user ?? people[0];
-  const activeShowcase = profileUser ? profileShowcase : showcase;
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(async () => {
-      if (page !== "discover") return;
-      setSearchPending(true);
-      try {
-        const hits = await client.searchCatalog({
-          text: search,
-          media:
-            media === "All"
-              ? undefined
-              : media.toLowerCase() === "films"
-                ? "movie"
-                : media.toLowerCase() === "series"
-                  ? "show"
-                  : "game",
-        });
-        if (active) {
-          setSearchTitles(hits);
-          setSearchError("");
-        }
-      } catch (e) {
-        if (active) {
-          setSearchTitles(null);
-          setSearchError(e instanceof Error ? e.message : "Search unavailable");
-        }
-      } finally {
-        if (active) setSearchPending(false);
-      }
-    }, 300);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [page, search, media, client]);
-  const filteredCatalog = (searchTitles ?? catalog).filter(
-    (t) =>
-      (media === "All" ||
-        t.media ===
-          (media === "Films"
-            ? "movie"
-            : media === "Series"
-              ? "show"
-              : "game")) &&
-      (searchTitles !== null || t.title.toLowerCase().includes(search.trim().toLowerCase())),
-  );
+  const activeProfile = visiting ? (profileUnavailable ? null : profileUser) : session?.user;
+  const activeShowcase = visiting ? profileShowcase : showcase;
   function talkAbout(title: CatalogHit) {
     setDetail(null);
     setToast("");
@@ -512,9 +467,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
         >
           <Plus size={20} /> <span>Log an entry</span>
         </button>
-        <button className="assistant-entry" aria-label="Your companion" title={collapsed ? "Your companion" : undefined} onClick={() => askCompanion("")}>
+        <button className="assistant-entry" aria-label="Your companion · Log with Luna" title="Log or chat with Luna" onClick={() => askCompanion("")}>
           {artEnabled ? <span className="luna-mark" aria-hidden /> : <Sparkle size={18} />}
-          <span>Your companion</span>
+          <span>Log with Luna</span>
           <ArrowUpRight size={15} />
         </button>
         <div className="sidebar-bottom">
@@ -557,13 +512,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             >
               <Sidebar size={22} weight={collapsed ? "regular" : "duotone"} />
             </button>
-            {page === "feed"
-              ? "Journal"
-              : page === "profile"
-                ? "Showcase"
-                : page === "library"
-                  ? "Your collection"
-                  : "Browse Ludex"}
+            {({ feed: "Friends & following", library: "Your library", browse: "Browse", discover: "Search", profile: "Showcase", title: "Title details", activity: "Activity", collection: "Lists", settings: "Settings", moderation: "Moderation", plan: "Plans" } satisfies Record<Page,string>)[page]}
           </div>
           <div className="topbar-actions">
             <button className="icon-button mobile-luna" aria-label="Your companion" onClick={() => askCompanion("")}>
@@ -572,7 +521,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             <button
               className="icon-button"
               aria-label="Search Ludex" aria-current={page === "discover" ? "page" : undefined}
-              onClick={() => go("discover")}
+              onClick={() => openSearch()}
             >
               <MagnifyingGlass size={21} />
             </button>
@@ -634,13 +583,29 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
             )}
             {page === "feed" && (
               <>
-                <PremiereStage
+                {session ? (
+                  <header className="journal-welcome">
+                    <div className="journal-heading">
+                      <h1>Your <span>feed</span></h1>
+                      <button className="button secondary" onClick={() => openSearch(true)}>
+                        <Plus size={16} /> Find friends
+                      </button>
+                    </div>
+                    {current[0] && (
+                      <button className="journal-resume" onClick={() => setLogTitle(current[0])}>
+                        <Artwork title={current[0]} />
+                        <span><small>Log progress</small><strong>{current[0].title}</strong></span>
+                        <Plus size={20} />
+                      </button>
+                    )}
+                  </header>
+                ) : <PremiereStage
                   mode="feed"
                   artEnabled={artEnabled}
                   catalog={catalog}
                   onTitle={openTitle}
                   onAction={chooseLog}
-                />
+                />}
                 {!session ? (
                   <section className="guest-program">
                     <div className="section-heading">
@@ -717,7 +682,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
               </>
             )}
             {page === "browse" && (
-              <Browse owner={session?.user.id} key={JSON.stringify([session?.user.id,browseQuery])} initialQuery={browseQuery} client={client} catalog={catalog} library={library} onTitle={openTitle} />
+              <Browse owner={session?.user.id} key={JSON.stringify([session?.user.id,browseQuery])} initialQuery={browseQuery} client={client} catalog={catalog} library={library} onTitle={openTitle} onSave={save} />
             )}
             {page === "library" && (
               <Library
@@ -734,7 +699,10 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                 isPreview={!session}
               />
             )}
-            {page === "profile" && !activeProfile && data.ready && (
+            {visiting && session && !activeProfile && (
+              <p role="status">{profileUnavailable ? "This profile is unavailable." : "Loading profile…"}</p>
+            )}
+            {page === "profile" && !session && data.ready && (
               <section className="guest-showcase">
                 {artEnabled && <div className="showcase-illustration" aria-hidden="true" />}
                 <h1>Your <em>showcase</em></h1>
@@ -747,12 +715,12 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                 user={activeProfile}
                 showcase={activeShowcase}
                 catalog={catalog}
-                owner={!profileUser || profileUser.id === session?.user.id}
+                owner={!visiting}
                 onEdit={() => requireAccount(() => setEditing(true))}
                 onTitle={openTitle}
                 onFollow={() => follow(activeProfile)}
-                following={followed.includes(activeProfile.id)}
-                friendship={data.social[activeProfile.id]?.friendship}
+                following={follows(activeProfile)}
+                friendship={(data.social[activeProfile.id] ?? profileUser?.viewerStatus)?.friendship}
                 onFriend={(action) =>
                   requireAccount(
                     () =>
@@ -771,108 +739,9 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
               />
             )}
             {page === "discover" && (
-              <>
-                <PremiereStage
-                  mode="discover"
-                  artEnabled={artEnabled}
-                  catalog={catalog}
-                  onTitle={openTitle}
-                  onAction={() =>
-                    document
-                      .querySelector<HTMLInputElement>(
-                        '[aria-label="Search catalog"]',
-                      )
-                      ?.focus()
-                  }
-                />
-                <label className="search-field">
-                  <MagnifyingGlass size={21} />
-                  <input
-                    value={search}
-                    onChange={(e) => updateSearch(e.target.value, media)}
-                    placeholder="Find films, series, games and people"
-                    aria-label="Search catalog"
-                  />
-
-                </label>
-                <div className="content-toolbar">
-                  <div className="segmented">
-                    {["All", "Films", "Series", "Games"].map((f) => (
-                      <button
-                        aria-pressed={media === f}
-                        className={media === f ? "selected" : ""}
-                        onClick={() => updateSearch(search, f)}
-                        key={f}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="discover-grid">
-                  {searchPending ? (
-                    <p role="status">Searching the catalog…</p>
-                  ) : null}
-                  {searchError ? <p role="alert">{searchError}</p> : null}
-                  {!searchPending && !searchError && searchTitles && !filteredCatalog.length && (
-                    <p role="status" className="no-results">
-                      {search ? "No matching titles. Try a shorter name or another format." : "No titles available for this selection yet."}
-                    </p>
-                  )}
-                  {filteredCatalog.map((t) => (
-                    <button
-                      className="discover-title"
-                      {...posterMotion}
-                      onClick={() => openTitle(t)}
-                      key={t.id}
-                    >
-                      <Artwork title={t} />
-                      <strong>{t.title}</strong>
-                      <span>
-                        {t.year} · {t.media}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <section className="people-section">
-                  <div className="section-heading">
-                    <h2>Members</h2>
-                    <span>Browse profiles</span>
-                  </div>
-                  {people
-                    .filter(
-                      (u) =>
-                        u.id !== session?.user.id &&
-                        u.displayName
-                          .toLowerCase()
-                          .includes(search.toLowerCase()),
-                    )
-                    .map((u) => (
-                      <div className="person-row" key={u.id}>
-                        <button onClick={() => openProfile(u)}>
-                          <Avatar name={u.displayName} />
-                          <span>
-                            <strong>{u.displayName}</strong>
-                            <small>
-                              {u.bio ?? "Ludex member"}
-                            </small>
-                          </span>
-                        </button>
-                        <button
-                          className="tiny-button"
-                          onClick={() => follow(u)}
-                        >
-                          {followed.includes(u.id) ? (
-                            <Check size={13} />
-                          ) : (
-                            <Plus size={13} />
-                          )}{" "}
-                          {followed.includes(u.id) ? "Following" : "Follow"}
-                        </button>
-                      </div>
-                    ))}
-                </section>
-              </>
+              <Discover key={JSON.stringify([session?.user.id, findPeople])} client={client} catalog={catalog} people={people}
+                signedIn={!!session} peopleOnly={findPeople} artEnabled={artEnabled}
+                onTitle={openTitle} onProfile={openProfile} follows={follows} onFollow={follow} />
             )}
             {page === "settings" && (
               <>
@@ -1153,7 +1022,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
               {people.some(u => u.id !== session?.user.id) && <>
               <div className="rail-heading">
                 <h2>Members</h2>
-                <button onClick={() => go("discover")}>
+                <button onClick={() => openSearch(true)}>
                   Explore <ArrowUpRight size={13} />
                 </button>
               </div>
@@ -1176,7 +1045,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                       onClick={() => follow(u)}
                       aria-label={`Follow ${u.displayName}`}
                     >
-                      {followed.includes(u.id) ? (
+                      {follows(u) ? (
                         <Check size={15} />
                       ) : (
                         <Plus size={15} />
@@ -1196,7 +1065,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
                 <FilmSlate size={23} />
                 <h3>Still thinking about it?</h3>
                 <p>Open a title to trade theories or talk through the ending with Luna.</p>
-                <button onClick={() => go("discover")}>
+                <button onClick={() => openSearch()}>
                   Find a title <ArrowUpRight size={14} />
                 </button>
               </div>
@@ -1236,6 +1105,7 @@ export function LudexApp({ initialPage = "feed" }: { initialPage?: Page }) {
       {session && choosingLog && (
         <LogPicker
           client={client}
+          onChat={() => { setChoosingLog(false); askCompanion(""); }}
           titles={[...current, ...catalog.filter(t => !current.includes(t))]}
           onClose={() => setChoosingLog(false)}
           onChoose={(title) => {

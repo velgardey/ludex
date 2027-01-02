@@ -27,7 +27,10 @@ function Conversation({client, title, threads, update}: {
   update: (key: string, turns: Turn[]) => void;
 }) {
   const [spoilers, setSpoilers] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState({ safe: "", ending: "" });
+  const mode = spoilers ? "ending" : "safe";
+  const draft = drafts[mode];
+  const setDraft = (text: string) => setDrafts(previous => ({ ...previous, [mode]: text }));
   const [status, setStatus] = useState<AssistantState>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState("");
@@ -99,7 +102,7 @@ function Conversation({client, title, threads, update}: {
       <div className="segmented" role="group" aria-label="Spoiler preference">
         {[false,true].map(value => <button key={String(value)} disabled={busy}
           className={value === spoilers ? "selected" : ""} aria-pressed={value === spoilers}
-          onClick={() => {if (value !== spoilers) {setDraft("");setSpoilers(value);if(status)setError("");}}}>
+          onClick={() => {if (value !== spoilers) {setSpoilers(value);if(status)setError("");}}}>
           {value ? "Discuss the ending" : "No spoilers"}
         </button>)}
       </div>
@@ -122,7 +125,7 @@ function Conversation({client, title, threads, update}: {
         <p>{spoilers ? "Spoilers are on for this conversation." : "Tell Luna where you are so you can talk without jumping ahead."}</p>
         <div className={chat.prompts}>
           {starters.map(prompt => <button className={chat.prompt} key={prompt} onClick={() => {
-          setDraft(prompt);input.current?.focus();
+          setDraft(draft ? (draft + " " + prompt).slice(0, 1500) : prompt);input.current?.focus();
         }}>{prompt} <ArrowUpRight size={15} aria-hidden="true"/></button>)}
         </div>
       </div>}

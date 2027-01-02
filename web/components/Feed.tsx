@@ -42,8 +42,8 @@ export function Feed({
   if (!items.length && !mode)
     return (
       <Empty
-        title="Your circle, unfolding."
-        description="Follow someone whose taste you trust. Their shared moments will find a home here."
+        title="Find friends to follow"
+        description="Search by name above to see what friends watch, play and review."
       />
     );
   return (

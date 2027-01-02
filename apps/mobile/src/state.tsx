@@ -12,8 +12,9 @@ import * as Crypto from "expo-crypto";
 import * as WebBrowser from "expo-web-browser";
 import { base64url, readGoogleHandoff } from "./auth/google";
 import { AppState, Platform, AccessibilityInfo } from "react-native";
-import { LudexClient, LudexError } from "@ludex/client";
+import { LudexClient, LudexError, mergeLibraryCards } from "@ludex/client";
 import type {
+  Activity,
   ActivityPage,
   CatalogHit,
   LibraryEditCommand,
@@ -68,6 +69,7 @@ type Context = {
   loadPreview: () => Promise<void>;
   refresh: (replace?: boolean) => Promise<void>;
   acceptFeed: () => void;
+  updateActivity: (activity: Activity) => void;
   queue: (
     kind: "progress" | "library",
     command: ProgressCommand | LibraryEditCommand,
@@ -196,19 +198,8 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
           client.getSettings(),
         ]);
         if (identity.current !== session) return;
-        const known = new Map(titles.map(t => [t.id, t]));
-        const items = entries.map(({card, ...entry}) => {
-          if (card && !known.has(entry.titleId)) known.set(entry.titleId, card);
-          return entry;
-        });
-        // Older servers can still return bare IDs.
-        const missing = items.filter(entry => !known.has(entry.titleId));
-        const resolved = await Promise.allSettled(missing.map(entry => client.getTitle(entry.titleId)));
+        const { titles: allTitles, items } = await mergeLibraryCards(client, titles, entries);
         if (identity.current !== session) return;
-        for (const result of resolved) {
-          if (result.status === "fulfilled") known.set(result.value.id, result.value);
-        }
-        const allTitles = Array.from(known.values());
         setCatalog(allTitles);
         setLibrary(items);
         setShowcase(profile);
@@ -484,6 +475,15 @@ export function LudexProvider({ children }: { children: React.ReactNode }) {
     logout,
     loadPreview,
     refresh,
+    updateActivity: (activity) => {
+      if (!session || identity.current !== session) return;
+      const replace = (page: ActivityPage) => ({
+        ...page,
+        items: page.items.map(item => item.id === activity.id ? activity : item),
+      });
+      setFeed(replace);
+      setNewFeed(page => page && replace(page));
+    },
     acceptFeed: () => {
       if (session && identity.current === session && newFeed) {
         setFeed(newFeed);

@@ -10,9 +10,11 @@ const months = Array.from({ length: 12 }, (_, i) =>
 const thisYear = new Date().getFullYear();
 export function Diary({
   client,
+  revision,
   onTitle,
 }: {
   client: LudexClient;
+  revision: number;
   onTitle: (title: CatalogHit) => void;
 }) {
   const [year, setYear] = useState<number | "unknown">(thisYear);
@@ -28,7 +30,7 @@ export function Diary({
     let current = true;
     client.readJournal(year).then(
       (rows) => {
-        if (current) setEvents(rows);
+        if (current) { setEvents(rows); setError(""); }
       },
       () => {
         if (current) setError("Could not open this year. Try again.");
@@ -37,9 +39,10 @@ export function Diary({
     return () => {
       current = false;
     };
-  }, [client, year, retry, open]);
+  }, [client, year, retry, open, revision]);
   function switchYear(value: typeof year) {
     setYear(value);
+    setLimit(25);
     setDay("");
     setMonth(0);
     setEvents(undefined);
@@ -53,6 +56,7 @@ export function Diary({
   );
   const days = new Set(rows.map((e) => e.date));
   const visible = day ? rows.filter((e) => e.date === day) : rows;
+  const titleCount = new Set(visible.map((e) => e.titleId)).size;
   const ratings = visible.flatMap((e) => (e.rating == null ? [] : [e.rating]));
   const times = visible.reduce((sum, e) => sum + (e.minutes ?? 0), 0);
   const [limit, setLimit] = useState(25);
@@ -107,6 +111,7 @@ export function Diary({
                 aria-label="Diary month"
                 value={month}
                 onChange={(e) => {
+                  setLimit(25);
                   setMonth(Number(e.target.value));
                   setDay("");
                 }}
@@ -124,6 +129,7 @@ export function Diary({
               value={media}
               onChange={(e) => {
                 setMedia(e.target.value);
+                setLimit(25);
                 setDay("");
               }}
             >
@@ -132,6 +138,12 @@ export function Diary({
               <option value="show">Series</option>
               <option value="game">Games</option>
             </select>
+            <button onClick={() => {
+              if (year !== thisYear) switchYear(thisYear);
+              setDay("");
+              setLimit(25);
+              setMonth(new Date().getMonth() + 1);
+            }}>This month</button>
           </div>
           {error ? (
             <div role="alert">
@@ -171,7 +183,7 @@ export function Diary({
                           aria-label={date}
                           disabled={!days.has(date)}
                           aria-pressed={day === date}
-                          onClick={() => setDay(day === date ? "" : date)}
+                          onClick={() => { setLimit(25); setDay(day === date ? "" : date); }}
                         >
                           {i + 1}
                         </button>
@@ -181,9 +193,9 @@ export function Diary({
                 </div>
               )}
               <div className={s.stats} aria-live="polite">
-                <span>{visible.length} entries</span>
+                <span>{visible.length} {visible.length === 1 ? "entry" : "entries"}</span>
                 <span>
-                  {new Set(visible.map((e) => e.titleId)).size} titles
+                  {titleCount} {titleCount === 1 ? "title" : "titles"}
                 </span>
                 {times > 0 && <span>{times} min played</span>}
                 {ratings.length > 0 && (

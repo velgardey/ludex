@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, FlatList, StyleSheet } from "react-native";
-import { Button, Chip, Checkbox, HelperText, ActivityIndicator, Text, TextInput } from "react-native-paper";
+import { View, StyleSheet } from "react-native";
+import { Button, Checkbox, HelperText, ActivityIndicator, Text, TextInput } from "react-native-paper";
 import { randomUUID } from "expo-crypto";
 import type { CatalogHit, LibraryItem, ProgressCommand, ProgressChange, Audience } from "@ludex/domain";
 import { buildLog, nextEpisodeId } from "./model";
 import { describeRun } from "@ludex/domain";
 import { MotionPressable, Art, styles } from "../../ui";
 import { LinearGradient } from "expo-linear-gradient";
-import { ChoiceRow, LogDate, LogRating, localDay } from "./LogControls";
+import { EpisodePicker } from "./EpisodePicker";
+import { ChoiceRow } from "../ChoiceRow";
+import { LogDate, LogRating, localDay } from "./LogControls";
 import { colors, display } from "../../theme";
 export type Draft = {
   kind: ProgressChange["kind"];
@@ -40,7 +42,11 @@ export function LogForm({
 }) {
   const [form, setForm] = useState<Draft>({
     kind:
-      title.media === "movie" ? "movie-viewed" : title.media === "show" ? "episode-watched" : "game-session",
+      title.media === "movie"
+        ? "movie-viewed"
+        : title.media === "show"
+          ? "episode-watched"
+          : "game-session",
     day: localDay(),
     rating: "",
     note: "",
@@ -111,13 +117,18 @@ export function LogForm({
             { value: "story-completed", label: "Finished" },
             { value: "milestone", label: "Milestone" },
           ];
-  const episodes = (title.episodes ?? []).filter(
-    (e) => e.releasedAt && e.releasedAt <= new Date().toISOString(),
-  );
-  const current = Math.max(
-    0,
-    episodes.findIndex((e) => e.id === form.episodeId),
-  );
+  const now = new Date().toISOString();
+  const episodes = (title.episodes ?? [])
+    .filter((e) => e.releasedAt && e.releasedAt <= now)
+    .sort((a, b) => a.order - b.order);
+  const loggingEpisode = form.kind === "episode-watched" || form.kind === "episode-skipped";
+  const needsRun =
+    (title.media === "show" || title.media === "game") &&
+    (item?.runs.length ?? 0) > 1 &&
+    !form.selectedRunId &&
+    !form.newRun;
+  const disabled =
+    busy || saved || needsRun || (loggingEpisode && !episodes.some((e) => e.id === form.episodeId));
   const selectKind = (kind: Draft["kind"]) => update({ kind });
   return (
     <View style={{ gap: 12 }}>
@@ -151,33 +162,14 @@ export function LogForm({
       ) : choices.length > 1 ? (
         <ChoiceRow choices={choices} value={form.kind} onChange={selectKind} />
       ) : null}
-      {form.kind === "episode-watched" || form.kind === "episode-skipped" ? (
+      {loggingEpisode && !needsRun ? (
         <View>
-          <Text variant="labelLarge">Choose episode</Text>
-          {episodes.length ? (
-            <FlatList
-              horizontal
-              data={episodes}
-              initialScrollIndex={current}
-              getItemLayout={(_, index) => ({ length: 110, offset: 110 * index, index })}
-              keyExtractor={(episode) => episode.id}
-              contentContainerStyle={{ paddingVertical: 8 }}
-              extraData={form.episodeId}
-              renderItem={({ item: e }) => (
-                <Chip
-                  selected={e.id === form.episodeId}
-                  style={{ width: 104, marginRight: 6 }}
-                  onPress={() => update({ episodeId: e.id })}
-                >
-                  {e.season !== undefined ? `S${e.season} E${e.number ?? e.order}` : `Episode ${e.order}`}
-                </Chip>
-              )}
-            />
-          ) : (
-            <Text style={styles.metadata}>
-              No released episodes available. Check your connection or start a session below.
-            </Text>
-          )}
+          <EpisodePicker
+            episodes={episodes}
+            episodeId={form.episodeId}
+            run={form.newRun ? undefined : item?.runs.find((run) => run.id === form.selectedRunId)}
+            onChange={(episodeId) => update({ episodeId })}
+          />
           {title.episodesPartial && <Text style={styles.metadata}>Only some seasons are available.</Text>}
         </View>
       ) : null}
@@ -242,16 +234,14 @@ export function LogForm({
             </Button>
           ))}
           <Button
-            mode={
-              form.newRun || (!form.selectedRunId && (item?.runs.length ?? 0) > 1)
-                ? "contained-tonal"
-                : "outlined"
+            mode={form.newRun ? "contained-tonal" : "outlined"}
+            onPress={() =>
+              update({ selectedRunId: "", newRun: true, episodeId: nextEpisodeId(title) ?? "" })
             }
-            onPress={() => update({ selectedRunId: "", newRun: true, episodeId: nextEpisodeId(title) ?? "" })}
           >
             Start a new run
           </Button>
-          {(item?.runs.length ?? 0) > 1 && !form.selectedRunId && !form.newRun ? (
+          {needsRun ? (
             <HelperText type="error" visible>
               Select a run or start a new one.
             </HelperText>
@@ -332,14 +322,9 @@ export function LogForm({
       ) : null}
       <MotionPressable
         accessibilityRole="button"
-        disabled={
-          busy ||
-          saved ||
-          ((title.media === "show" || title.media === "game") &&
-            (item?.runs.length ?? 0) > 1 &&
-            !form.selectedRunId &&
-            !form.newRun)
-        }
+        disabled={disabled}
+        accessibilityState={{ disabled }}
+        style={{ opacity: disabled && !busy ? 0.55 : 1 }}
         onPress={save}
       >
         <LinearGradient colors={["#ffaf9c", "#ff806d", "#ff735f"]} style={sheet.primary}>

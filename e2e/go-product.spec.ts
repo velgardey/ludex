@@ -35,3 +35,21 @@ test("real Go journal opens plans, confirmed discussion, connections and saved c
   ).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("a member can go from the feed directly to people search and clear it", async ({page}) => {
+  const seed = JSON.parse(readFileSync(fixturePath!, "utf8"));
+  await page.addInitScript(session => localStorage.setItem("ludex-session", JSON.stringify(session)), seed.session);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", {name: "Find friends"}).click();
+  const field = page.getByRole("textbox", { name: "Search catalog" });
+  await expect(field).toBeFocused();
+  await expect(page.getByRole("button", {name:"People", exact:true})).toHaveAttribute("aria-pressed", "true");
+  const request = page.waitForResponse(r => r.url().includes("/social/users?text=Noah"));
+  await field.fill("Noah");
+  expect((await request).ok()).toBeTruthy();
+  await expect(page.locator(".person-row").first()).toContainText("Noah");
+  await field.press("Escape");
+  await expect(field).toHaveValue("");
+  await expect(page.locator(".discover-title")).toHaveCount(0);
+});

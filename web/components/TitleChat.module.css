@@ -55,13 +55,16 @@
   justify-self: start;
 }
 
+.user small { color: #5b263b; }
+
 .assistant small {
   color: #ffc2b5;
 }
 
 .user {
   justify-self: end;
-  background: linear-gradient(140deg, #66385f, #472750);
+  background: linear-gradient(145deg, #ffdfd2, #ffa28c);
+  color: var(--ink);
   box-shadow: var(--jelly-rim);
   border-radius: 20px 6px 20px 20px;
 }
@@ -89,7 +92,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .assistant, .user { animation: arrive 220ms var(--ease); }
+  :global(html:not(.reduce-motion)) :is(.assistant, .user) { animation: arrive 220ms var(--ease); }
 }
 
 @keyframes arrive {

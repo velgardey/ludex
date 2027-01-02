@@ -14,8 +14,14 @@ import {
 import { colors, display, font, type } from "../../theme";
 import { useLudex } from "../../state";
 
-export function SessionSpread({ activity }: { activity: Activity }) {
-  const { client, session, preview, setNotice, refresh } = useLudex();
+export function SessionSpread({
+  activity,
+  onConversationUpdate,
+}: {
+  activity: Activity;
+  onConversationUpdate?: (updated: Activity) => void;
+}) {
+  const { client, session, preview, setNotice, updateActivity } = useLudex();
   const a = activity;
   const [reacting, setReacting] = React.useState(false);
   const likes = a.reactionCount === 1 ? "1 like" : `${a.reactionCount} likes`;
@@ -114,7 +120,9 @@ export function SessionSpread({ activity }: { activity: Activity }) {
             try {
               setReacting(true);
               await client.react(a.id, !a.likedByViewer);
-              await refresh(true);
+              const updated = await client.readActivity(a.id);
+              updateActivity(updated);
+              onConversationUpdate?.(updated);
             } catch (e) {
               setNotice(String(e));
             } finally {
@@ -124,18 +132,20 @@ export function SessionSpread({ activity }: { activity: Activity }) {
         >
           {a.reactionCount ? likes : "Like"}
         </Button>
-        <Button
-          accessibilityLabel={`Open conversation about ${a.title.title}, ${replies}`}
-          icon="comment-outline"
-          compact
-          contentStyle={{ minHeight: 48 }}
-          textColor={colors.pearl}
-          onPress={() =>
-            router.push({ pathname: "/activity", params: { id: a.id } })
-          }
-        >
-          {a.replyCount ? replies : "Reply"}
-        </Button>
+        {!onConversationUpdate && (
+          <Button
+            accessibilityLabel={`Open conversation about ${a.title.title}, ${replies}`}
+            icon="comment-outline"
+            compact
+            contentStyle={{ minHeight: 48 }}
+            textColor={colors.pearl}
+            onPress={() =>
+              router.push({ pathname: "/activity", params: { id: a.id } })
+            }
+          >
+            {a.replyCount ? replies : "Reply"}
+          </Button>
+        )}
         {!hidden && (
           <Button
             compact

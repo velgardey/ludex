@@ -9,6 +9,14 @@ import { Art, Empty, MotionPressable, ScriptHeading, styles } from "../ui";
 import { LogForm, type Draft } from "../features/log/LogForm";
 import { colors, mediaAccent } from "../theme";
 
+const statusLabels = {
+  active: "In progress",
+  planned: "Watchlist",
+  completed: "Finished",
+  paused: "Paused",
+  dropped: "Dropped",
+};
+
 export default function Log() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { session } = useLudex();
@@ -26,14 +34,22 @@ function LogEditor({ id }: { id?: string }) {
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const text = query.trim();
+  const saved = useMemo(() => new Map(library.map((entry) => [entry.titleId, entry])), [library]);
   const local = useMemo(() => {
-    const active = new Set(library.filter((i) => !i.archived && i.state === "active").map((i) => i.titleId));
-    const saved = new Set(library.filter((i) => !i.archived).map((i) => i.titleId));
-    const priority = (t: CatalogHit) => (active.has(t.id) ? 2 : Number(saved.has(t.id)));
+    const priority = (t: CatalogHit) => {
+      const entry = saved.get(t.id);
+      if (!entry || entry.archived) return 0;
+      return entry.state === "active" ? 2 : 1;
+    };
+    const search = text.toLowerCase();
     return catalog
-      .filter((t) => t.title.toLowerCase().includes(text.toLowerCase()))
-      .sort((a, b) => priority(b) - priority(a));
-  }, [catalog, library, text]);
+      .filter((t) => t.title.toLowerCase().includes(search))
+      .sort((a, b) => {
+        const rank = priority(b) - priority(a);
+        if (search || rank) return rank;
+        return (saved.get(b.id)?.updatedAt ?? "").localeCompare(saved.get(a.id)?.updatedAt ?? "");
+      });
+  }, [catalog, saved, text]);
   const results = useMemo(() => {
     const seen = new Set(local.map((t) => t.id));
     return [...local, ...matches.filter((t) => !seen.has(t.id))];
@@ -118,7 +134,7 @@ function LogEditor({ id }: { id?: string }) {
           <LogForm
             key={target}
             title={selection.title}
-            item={library.find((i) => i.titleId === target)}
+            item={saved.get(target)}
             draft={selection.draft}
             onDraft={(draft) => {
               void store
@@ -208,39 +224,48 @@ function LogEditor({ id }: { id?: string }) {
             <Empty
               title={text ? "No matches" : "Start with a title"}
               text={
-                text ? "Try a shorter title or another spelling." : "Search for a film, series or game above."
+                text
+                  ? "Try a shorter title or another spelling."
+                  : "Search for a film, series or game above."
               }
             />
           )
         }
-        renderItem={({ item }) => (
-          <MotionPressable
-            accessibilityLabel={`Log ${item.title}, ${item.media} ${item.year ?? ""}`}
-            accessibilityRole="button"
-            hitSlop={0}
-            style={s.result}
-            onPress={() => {
-              Keyboard.dismiss();
-              setTarget(item.id);
-            }}
-          >
-            <View style={{ width: 56 }}>
-              <Art title={item} borderRadius={12} />
-            </View>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text variant="titleMedium" numberOfLines={2}>
-                {item.title}
-              </Text>
-              <Text style={[styles.metadata, { color: mediaAccent(item.media) }]}>
-                {item.year ? `${item.year} · ` : ""}
-                {item.media === "movie" ? "Film" : item.media === "show" ? "Series" : "Game"}
-              </Text>
-            </View>
-            <LinearGradient colors={["#fff0fa", "#e3c3fa"]} style={s.add}>
-              <Icon source="plus" size={20} color={colors.ink} />
-            </LinearGradient>
-          </MotionPressable>
-        )}
+        renderItem={({ item }) => {
+          const entry = saved.get(item.id);
+          const status = entry?.archived ? "Archived" : entry ? statusLabels[entry.state] : "";
+          return (
+            <MotionPressable
+              accessibilityLabel={[`Log ${item.title}`, item.media, item.year, status]
+                .filter(Boolean)
+                .join(", ")}
+              accessibilityRole="button"
+              hitSlop={0}
+              style={s.result}
+              onPress={() => {
+                Keyboard.dismiss();
+                setTarget(item.id);
+              }}
+            >
+              <View style={{ width: 56 }}>
+                <Art title={item} borderRadius={12} />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text variant="titleMedium" numberOfLines={2}>
+                  {item.title}
+                </Text>
+                <Text style={[styles.metadata, { color: mediaAccent(item.media) }]}>
+                  {item.year ? `${item.year} · ` : ""}
+                  {item.media === "movie" ? "Film" : item.media === "show" ? "Series" : "Game"}
+                </Text>
+                {!!status && <Text style={styles.metadata}>{status}</Text>}
+              </View>
+              <LinearGradient colors={["#fff0fa", "#e3c3fa"]} style={s.add}>
+                <Icon source="plus" size={20} color={colors.ink} />
+              </LinearGradient>
+            </MotionPressable>
+          );
+        }}
       />
     </View>
   );

@@ -23,7 +23,11 @@
 .meta { display: grid; text-align: right; flex-shrink: 0; }
 .meta > span { text-transform: capitalize; color: var(--orchid); }
 button.options.options { width: 44px; height: 44px; flex-shrink: 0; }
-@media (max-width: 460px) {
+@media (min-width: 370px) and (max-width: 500px) {
+  .choices { justify-content: space-between; margin-bottom: 12px; }
+  .choices button { min-height: 44px; font-size: 11px; padding-inline: 7px; }
+}
+@media (max-width: 369px) {
   .choices { display: grid; grid-template-columns: 1fr 1fr; }
   .choices button { min-height: 44px; }
 }

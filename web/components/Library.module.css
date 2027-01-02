@@ -1,0 +1,70 @@
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.shortcuts > details {
+  flex: 1 1 260px;
+  margin: 0;
+  padding: 3px 14px;
+  min-width: 0;
+}
+.shortcuts > details[open] { flex-basis: 100%; }
+.anchor { scroll-margin-top: 100px; }
+.jump, .reset, .note summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  gap: 7px;
+  color: var(--orchid);
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 40px;
+}
+.jump {
+  border-radius: 24px;
+  padding: 0 16px;
+  background: linear-gradient(135deg, #ffb49821, #e3bafa0d);
+  border: 1px solid #ffcfb840;
+  box-shadow: inset 0 1px #ffffff1f;
+  color: #ffc3ae;
+}
+.anchor > .jump { margin: 26px 0 14px; }
+.note textarea {
+  display: block;
+  background: #120a1e66;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  width: 100%;
+  padding: 10px;
+  resize: vertical;
+}
+.note summary, .reset { font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
+.jump:hover, .note summary:hover, .reset:hover { color: white; }
+@media (max-width: 640px) {
+  .shortcuts > .jump { flex-grow: 1; }
+  .filters:global(.library-tools) { gap: 7px; margin-bottom: 10px; }
+  .filters:global(.library-tools) select { flex-basis: 120px; }
+  .shortcuts > details summary small { font-size: 17px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :global(html:not(.reduce-motion)) .jump { transition: transform .24s var(--ease); }
+  :global(html:not(.reduce-motion)) .jump:active { transform: scale(.96); }
+}
+.works :global(.library-caption) p { flex-wrap: wrap; line-height: 1.55; }
+.works :global(.library-cover) { border-radius: 13px; }
+.works :global(.library-caption) > button { font-size: clamp(15px, 1.25vw, 18px); }
+.works :global(.library-item-actions) button:first-child {
+  color: #ffe0d3;
+  border-color: #ffb89960;
+  background: linear-gradient(120deg, #ff967735, #e097c814);
+  box-shadow: inset 0 1px #ffffff17;
+}
+@media (min-width: 641px) {
+  .works:global(.grid) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 174px), 1fr)); }
+}

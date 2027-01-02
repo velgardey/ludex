@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, ScrollView, StyleSheet, View } from "react-native";
 import { recommendBacklog, type CatalogHit, type LibraryItem } from "@ludex/domain";
 import { router } from "expo-router";
-import { Button, IconButton, Searchbar, Text } from "react-native-paper";
+import { Button, IconButton, Text } from "react-native-paper";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLudex } from "../../state";
-import { JournalBar, MotionPressable, Empty, LogButton, Art, styles, MediaFilters } from "../../ui";
+import { JournalBar, MotionPressable, Empty, JournalSearch, Art, styles, MediaFilters } from "../../ui";
 import { colors, font, mediaAccent } from "../../theme";
 import { JournalCalendar } from "../../features/JournalCalendar";
 
@@ -83,15 +83,15 @@ function LibraryCard({ row: { title, entry, reason }, grid }: { row: Row; grid: 
           </View>
         </MotionPressable>
       </View>
-      {entry && !entry.archived && !grid && (
+      {entry && !entry.archived && (
         <IconButton
           icon="plus"
           mode="contained"
           iconColor={colors.pearl}
-          containerColor={colors.raised}
+          containerColor={grid ? "#291932ee" : colors.raised}
           accessibilityLabel={`Log ${title.title}`}
           size={24}
-          style={{ margin: 0 }}
+          style={[s.log, grid && s.overlay]}
           onPress={() => router.push({ pathname: "/log", params: { id: title.id } })}
         />
       )}
@@ -109,7 +109,7 @@ function LibraryView() {
   const [query, setQuery] = useState("");
   const [media, setMedia] = useState("all");
   const [filter, setFilter] = useState("all");
-  const [density, setDensity] = useState("list");
+  const [density, setDensity] = useState("grid");
   const [sort, setSort] = useState<(typeof sorts)[number]>("Recent");
   const [panel, setPanel] = useState<"filters" | "diary" | "picks" | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -117,12 +117,17 @@ function LibraryView() {
   const grid = density === "grid";
   useEffect(() => {
     let current = true;
-    store?.draft<{ filter: string; density: string }>("library-view").then((d) => {
-      if (d && current) {
-        setFilter(d.filter);
-        setDensity(d.density);
-      }
-    });
+    store
+      ?.draft<{ filter: string; density: string }>("library-view")
+      .then((d) => {
+        if (d && current) {
+          if (shelves.some(([key]) => key === d.filter)) setFilter(d.filter);
+          if (d.density === "list" || d.density === "grid") setDensity(d.density);
+        }
+      })
+      .catch(() => {
+        if (current) setNotice("Could not restore your library view.");
+      });
     return () => {
       current = false;
     };
@@ -130,7 +135,9 @@ function LibraryView() {
   const changeView = (shelf: string, layout = density) => {
     setFilter(shelf);
     setDensity(layout);
-    void store?.saveDraft("library-view", { filter: shelf, density: layout });
+    void store
+      ?.saveDraft("library-view", { filter: shelf, density: layout })
+      .catch(() => setNotice("Could not save your library view."));
   };
   const search = query.trim().toLowerCase();
   const { picks, trainingCount } = useMemo(
@@ -160,7 +167,8 @@ function LibraryView() {
   }, [library, catalog, media, search, filter, sort, session]);
   const suggestions = picks
     .filter(
-      ({ title }) => (media === "all" || title.media === media) && title.title.toLowerCase().includes(search),
+      ({ title }) =>
+        (media === "all" || title.media === media) && title.title.toLowerCase().includes(search),
     )
     .slice(0, 3);
   const filtered = search || media !== "all" || filter !== "all";
@@ -177,31 +185,30 @@ function LibraryView() {
   return (
     <View style={styles.page}>
       <JournalBar title="Library" />
-      <View style={s.toolbar}>
-        <Searchbar
-          accessibilityLabel="Search your journal"
+      <View style={[styles.toolbar, { marginHorizontal: 16 }]}>
+        <JournalSearch
           placeholder={session ? "Search your journal" : "Search previews"}
           value={query}
           onChangeText={(text) => {
             setQuery(text);
             setPanel(null);
           }}
-          style={[styles.search, { flex: 1, marginBottom: 0 }]}
-          inputStyle={{ minHeight: 46, fontSize: 14 }}
         />
         <IconButton
           icon="tune-variant"
           size={24}
-          style={s.tool}
+          style={styles.tool}
           accessibilityLabel="Library filters"
           accessibilityState={{ expanded: panel === "filters" }}
-          iconColor={panel === "filters" || media !== "all" || sort !== "Recent" ? colors.lime : colors.pearl}
+          iconColor={
+            panel === "filters" || media !== "all" || sort !== "Recent" ? colors.lime : colors.pearl
+          }
           onPress={() => setPanel(panel === "filters" ? null : "filters")}
         />
         <IconButton
           icon={grid ? "format-list-bulleted" : "view-grid-outline"}
           size={24}
-          style={s.tool}
+          style={styles.tool}
           accessibilityLabel={grid ? "Show list" : "Show covers"}
           onPress={() => changeView(filter, grid ? "list" : "grid")}
         />
@@ -214,7 +221,7 @@ function LibraryView() {
         renderItem={({ item }) => <LibraryCard row={item} grid={grid} />}
         numColumns={grid ? 2 : 1}
         columnWrapperStyle={grid ? { justifyContent: "space-between" } : undefined}
-        contentContainerStyle={[styles.content, { paddingBottom: 116 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: 20 }]}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         refreshing={refreshing}
@@ -327,7 +334,9 @@ function LibraryView() {
                     <LibraryCard row={{ title, reason }} grid={false} key={title.id} />
                   ))
                 ) : (
-                  <Text style={styles.metadata}>No matching picks. Try another filter or add titles to your watchlist.</Text>
+                  <Text style={styles.metadata}>
+                    No matching picks. Try another filter or add titles to your watchlist.
+                  </Text>
                 )}
               </View>
             )}
@@ -340,12 +349,28 @@ function LibraryView() {
         }
         ListEmptyComponent={
           filtered ? (
-            <Empty
-              title="No matching titles"
-              text="Try another search or show all titles."
-              label="Clear filters"
-              action={clear}
-            />
+            <View>
+              <Empty
+                title="No matching titles"
+                text={search ? "Look in the full catalog or try another search." : "Try another filter."}
+                label="Clear filters"
+                action={clear}
+              />
+              {search ? (
+                <Button
+                  icon="magnify"
+                  mode="contained"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/discover",
+                      params: { q: query.trim(), media },
+                    })
+                  }
+                >
+                  Search all titles
+                </Button>
+              ) : null}
+            </View>
           ) : (
             <Empty
               title={session ? "Your library is empty" : "Find your next favorite"}
@@ -356,7 +381,6 @@ function LibraryView() {
           )
         }
       />
-      <LogButton />
     </View>
   );
 }
@@ -364,16 +388,6 @@ function LibraryView() {
 const s = StyleSheet.create({
   row: { flexDirection: "row", gap: 10, alignItems: "center" },
   wrap: { flexDirection: "row", gap: 6, justifyContent: "center", flexWrap: "wrap" },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: 7, marginHorizontal: 18, marginBottom: 4 },
-  tool: {
-    margin: 0,
-    width: 48,
-    height: 48,
-    borderRadius: 17,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.outline,
-  },
   pill: {
     minHeight: 44,
     paddingHorizontal: 15,
@@ -387,10 +401,16 @@ const s = StyleSheet.create({
     flexDirection: "row",
     gap: 6,
     alignItems: "center",
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.outline,
+    marginVertical: 4,
+    padding: 8,
+    backgroundColor: "#4b2c523d",
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#ffecff1a",
+    borderTopColor: "#ffecff3d",
   },
+  log: { margin: 0, borderWidth: 1, borderColor: "#ffecff40", borderTopColor: "#ffecff77" },
+  overlay: { position: "absolute", top: 6, right: 6 },
   cover: { width: "48%", marginVertical: 9 },
   glass: {
     marginVertical: 8,

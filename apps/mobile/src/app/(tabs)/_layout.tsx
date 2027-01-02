@@ -1,42 +1,18 @@
-import { NativeTabs } from "expo-router/unstable-native-tabs";
-import { Platform } from "react-native";
+import { Tabs } from "expo-router";
+import { JournalDock, destinations } from "../../JournalDock";
 import { colors } from "../../theme";
 
-const tabs = [
-  ["library", "Library", "video_library", "books.vertical", "books.vertical.fill"],
-  ["discover", "Browse", "explore", "safari", "safari.fill"],
-  ["feed", "Feed", "dynamic_feed", "rectangle.stack", "rectangle.stack.fill"],
-  ["me", "Profile", "person", "person.crop.circle", "person.crop.circle.fill"],
-] as const;
-
-export default function Tabs() {
+export default function TabLayout() {
   return (
-    <NativeTabs
-      backgroundColor={colors.ink}
-      tintColor={colors.coral}
-      iconColor={{
-        default: colors.muted,
-        selected: Platform.OS === "android" ? colors.ink : colors.coral,
-      }}
-      indicatorColor={colors.coral}
-      rippleColor={colors.coral + "40"}
-      labelVisibilityMode="unlabeled"
-      disableTransparentOnScrollEdge
+    <Tabs
+      initialRouteName="library"
+      backBehavior="history"
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.ink } }}
+      tabBar={(props) => <JournalDock {...props} />}
     >
-      {tabs.map(([name, label, md, normal, selected]) => (
-        <NativeTabs.Trigger
-          key={name}
-          name={name}
-          accessibilityLabel={label}
-          disablePopToTop
-        >
-          {/* Android hides the title via labelVisibilityMode but keeps it for pre-26 TalkBack. */}
-          <NativeTabs.Trigger.Label hidden={Platform.OS === "ios"}>
-            {label}
-          </NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon md={md} sf={{ default: normal, selected }} />
-        </NativeTabs.Trigger>
+      {destinations.map(([name, title]) => (
+        <Tabs.Screen key={name} name={name} options={{ title }} />
       ))}
-    </NativeTabs>
+    </Tabs>
   );
 }

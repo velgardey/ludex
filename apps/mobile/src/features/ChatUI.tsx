@@ -1,13 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { useLudex } from "../state";
-import {
-  ActivityIndicator,
-  Animated,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
-import { Text } from "react-native-paper";
+import { ActivityIndicator, Animated, StyleSheet, TextInput, View } from "react-native";
+import { Icon, Text } from "react-native-paper";
 import { LinearGradient } from "expo-linear-gradient";
 import { MotionPressable } from "../ui";
 import { colors, font } from "../theme";
@@ -53,14 +47,47 @@ export function LunaMark({ size = 34 }: { size?: number }) {
   );
 }
 
+export function ChatPrompt({
+  text,
+  onPress,
+  disabled,
+}: {
+  text: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <MotionPressable
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      accessibilityHint="Adds an example to your message for you to edit"
+      hitSlop={0}
+      onPress={onPress}
+      disabled={disabled}
+    >
+      <LinearGradient
+        colors={["#fbb8ff21", "#ffb2a70d"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={[chat.row, chat.prompt]}
+      >
+        <Text style={chat.promptText}>{text}</Text>
+        <Icon source="arrow-top-right" color="#ffae9f" size={17} />
+      </LinearGradient>
+    </MotionPressable>
+  );
+}
+
 export function Bubble({
   user,
   text,
   label,
+  titleChat = false,
 }: {
   user: boolean;
   text: string;
   label?: string;
+  titleChat?: boolean;
 }) {
   const { reducedMotion } = useLudex();
   const progress = useRef(new Animated.Value(0)).current;
@@ -91,28 +118,37 @@ export function Bubble({
               },
             ],
         alignSelf: user ? "flex-end" : "flex-start",
-        maxWidth: "95%",
+        maxWidth: titleChat ? "92%" : "96%",
         gap: 4,
       }}
     >
-      {label && (
-        <Text style={[chat.meta, { textAlign: user ? "right" : "left" }]}>
-          {label}
-        </Text>
-      )}
+      {label && <Text style={[chat.meta, { textAlign: user ? "right" : "left" }]}>{label}</Text>}
       <LinearGradient
-        colors={user ? ["#733e6b", "#472750"] : ["#563961bf", "#301f3ce6"]}
+        colors={
+          user
+            ? titleChat
+              ? ["#ffdfd2", "#ffa28c"]
+              : ["#66385f", "#472750"]
+            : ["#382643", "#33223e"]
+        }
         start={{ x: 0, y: 0 }}
         end={{ x: 0.65, y: 1 }}
         style={[
-          chat.glass,
-          user ? { borderTopRightRadius: 5 } : { borderTopLeftRadius: 5 },
+          chat.bubble,
+          user
+            ? { borderTopRightRadius: 6, borderColor: titleChat ? "#ffdfd2" : "#634f70" }
+            : { borderTopLeftRadius: 6 },
         ]}
       >
+        {titleChat && (
+          <Text style={[chat.meta, { color: user ? "#5b263b" : "#ffc2b5" }]}>
+            {user ? "You" : "Luna"}
+          </Text>
+        )}
         <Text
           selectable
           accessibilityLiveRegion={user ? "none" : "polite"}
-          style={chat.body}
+          style={[chat.body, user && titleChat && { color: colors.ink }]}
         >
           {text}
         </Text>
@@ -130,6 +166,7 @@ export function Composer({
   placeholder,
   label,
   maxLength,
+  inputRef,
 }: {
   draft: string;
   change: (text: string) => void;
@@ -139,17 +176,26 @@ export function Composer({
   placeholder: string;
   label: string;
   maxLength: number;
+  inputRef?: React.RefObject<TextInput | null>;
 }) {
+  const [focused, setFocused] = React.useState(false);
   const blocked = sending || disabled || !draft.trim();
   return (
     <View style={chat.dock}>
-      <LinearGradient colors={["#47304f", "#291c35"]} style={chat.entry}>
+      <LinearGradient
+        colors={["#11091b", colors.ink]}
+        style={[chat.entry, focused && { borderColor: "#ffcabc" }]}
+      >
         <TextInput
+          ref={inputRef}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           accessibilityLabel={label}
           placeholder={placeholder}
           placeholderTextColor={colors.muted}
           style={chat.input}
           multiline
+          textAlignVertical="center"
           maxLength={maxLength}
           value={draft}
           onChangeText={change}
@@ -164,21 +210,66 @@ export function Composer({
           onPress={send}
           style={{ opacity: blocked && !sending ? 0.65 : 1 }}
         >
-          <LinearGradient colors={["#ffb7a9", colors.coral]} style={chat.send}>
+          <LinearGradient colors={["#ffb5a6", "#ff806d", colors.coral]} style={chat.send}>
             {sending ? (
               <ActivityIndicator color={colors.ink} />
             ) : (
-              <Text style={{ ...font.bold, color: colors.ink }}>Send</Text>
+              <Icon source="arrow-up" size={24} color={colors.ink} />
             )}
           </LinearGradient>
         </MotionPressable>
       </LinearGradient>
+      {draft.length >= maxLength - 100 && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[
+            chat.meta,
+            {
+              textAlign: "right",
+              marginRight: 12,
+              color: draft.length === maxLength ? colors.error : colors.muted,
+            },
+          ]}
+        >
+          {maxLength - draft.length} characters left
+        </Text>
+      )}
     </View>
   );
 }
 
 export const chat = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.ink },
+  shell: {
+    flex: 1,
+    marginHorizontal: 8,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderRadius: 24,
+    overflow: "hidden",
+    borderColor: "#936b9b99",
+    borderTopColor: "#ffedfb66",
+  },
+  bar: { backgroundColor: "#ffffff09", paddingHorizontal: 12, paddingVertical: 4 },
+  empty: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 8 },
+  intro: { ...font.regular, textAlign: "center", color: "#decee5", fontSize: 13, lineHeight: 20 },
+  prompt: {
+    minHeight: 48,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: "#f0bffd42",
+    borderTopColor: "#ffedff66",
+  },
+  promptText: { ...font.regular, flex: 1, color: "#f7e6fa", fontSize: 13, lineHeight: 19 },
+  bubble: {
+    borderRadius: 20,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: "#493650",
+  },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   thread: { flexGrow: 1, gap: 15, padding: 16 },
   glass: {
@@ -190,16 +281,15 @@ export const chat = StyleSheet.create({
     borderTopColor: "#fff6ff68",
     backgroundColor: "#fbdfff0c",
   },
-  body: { ...font.regular, color: colors.pearl, fontSize: 15, lineHeight: 23 },
+  body: { ...font.regular, color: colors.pearl, fontSize: 14, lineHeight: 23 },
   meta: { ...font.medium, color: colors.muted, fontSize: 12, lineHeight: 18 },
-  dock: { paddingHorizontal: 12, paddingVertical: 9 },
+  dock: { paddingHorizontal: 10, paddingVertical: 9 },
   entry: {
     flexDirection: "row",
     alignItems: "flex-end",
-    borderRadius: 30,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: "#ffefff40",
-    borderTopColor: "#fff4ff88",
+    borderColor: "#ae86ba",
     padding: 5,
   },
   input: {
@@ -214,7 +304,7 @@ export const chat = StyleSheet.create({
   },
   send: {
     minHeight: 48,
-    minWidth: 72,
+    minWidth: 48,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 24,

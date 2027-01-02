@@ -17,7 +17,7 @@ import {
 import styles from "./Plans.module.css";
 
 type Props = {
-  client: ConnectionsRequest;
+  client: ConnectionsRequest & { getTitle(id: string): Promise<CatalogHit> };
   signedIn: boolean;
   sessionKey: string | null;
   catalog?: CatalogHit[];
@@ -112,6 +112,18 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn, in
   const scopeTitles = catalog.filter((item) =>
     scopeKind === "episodes" ? item.media === "show" : scopeKind === "milestone" ? item.media === "game" : false,
   );
+
+  const selectedSeries = scopeKind === "episodes" ? scopeTitles.find(item => item.id === scopeTitleId) : undefined;
+  const [episodeDetail, setEpisodeDetail] = useState<CatalogHit>();
+  useEffect(() => {
+    if (!selectedSeries || selectedSeries.episodes?.length) return;
+    let active = true;
+    client.getTitle(selectedSeries.id).then(
+      title => { if (active) setEpisodeDetail(title); },
+      () => { if (active) setError("Could not load episodes. Select the series again to retry."); },
+    );
+    return () => { active = false; };
+  }, [client, selectedSeries]);
 
   async function createPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -448,7 +460,7 @@ function PlansContent({ client, signedIn, sessionKey, catalog = [], onSignIn, in
                               </select>
                             </label>
                             {scopeKind === "episodes" ? (() => {
-                              const series = catalog.find(item => item.id === scopeTitleId);
+                              const series = episodeDetail?.id === scopeTitleId ? episodeDetail : selectedSeries;
                               return <fieldset className={styles.field}><legend>Episodes required to reveal</legend>{series?.episodes?.length ? series.episodes.map(episode => {
                                 const selected = scopeIds.split(/[\n,]+/).map(id => id.trim()).includes(episode.id);
                                 return <label key={episode.id}><input type="checkbox" checked={selected} onChange={() => setScopeIds(current => {

@@ -7,7 +7,6 @@ import {
   Button,
   Chip,
   IconButton,
-  Searchbar,
   Text,
   TextInput,
 } from "react-native-paper";
@@ -26,7 +25,7 @@ import {
   Art,
   Empty,
   JournalBar,
-  LogButton,
+  JournalSearch,
   MediaFilters,
   MotionPressable,
   styles,
@@ -43,10 +42,12 @@ export default function Discover() {
     director?: string;
     creator?: string;
     people?: string;
+    q?: string;
   }>();
   const { media, actor = "", director = "", creator = "", people } = params;
   const start: Filters = {
     ...initial,
+    query: params.q ?? "",
     media:
       media === "movie" || media === "show" || media === "game" ? media : "all",
     roleQuery: { actor, director, creator },
@@ -83,7 +84,7 @@ function Browse({
   const { width, fontScale } = useWindowDimensions();
   const columns = Math.max(
     2,
-    Math.min(6, Math.floor((width - 22) / (108 * Math.max(1, fontScale)))),
+    Math.min(6, Math.floor((width - 22) / (153 * Math.max(1, fontScale)))),
   );
   const list = useRef<FlatList<CatalogHit>>(null);
   const region = String(settings.region ?? "US");
@@ -211,9 +212,8 @@ function Browse({
     <View style={styles.page}>
       <JournalBar title="Browse" />
       <View style={{ paddingHorizontal: 16 }}>
-        <View style={[styles.row, { gap: 2 }]}>
-          <Searchbar
-            style={[styles.search, { flex: 1, marginBottom: 6 }]}
+        <View style={styles.toolbar}>
+          <JournalSearch
             value={filters.query}
             placeholder={people ? "Find people" : "Search titles"}
             onChangeText={(query) =>
@@ -228,7 +228,8 @@ function Browse({
           />
           {!people && (
             <IconButton
-              icon="tune"
+              style={styles.tool}
+              icon="tune-variant"
               accessibilityLabel="Filters and sorting"
               accessibilityState={{ expanded: !!draft }}
               iconColor={hasFilters || draft ? colors.lime : colors.pearl}
@@ -236,6 +237,7 @@ function Browse({
             />
           )}
           <IconButton
+            style={styles.tool}
             icon={people ? "movie-open-outline" : "account-multiple-outline"}
             accessibilityLabel={people ? "Browse titles" : "Find people"}
             onPress={() => {
@@ -311,6 +313,8 @@ function Browse({
         />
       ) : people ? (
         <FlatList
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.content}
           data={users}
           keyExtractor={(u) => u.id}
@@ -391,11 +395,11 @@ function Browse({
           keyExtractor={(t) => t.id}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 11, paddingBottom: 98 }}
+          contentContainerStyle={{ paddingHorizontal: 11, paddingBottom: 20 }}
           renderItem={({ item: t }) => (
             <View
               style={{
-                width: (width - 22) / columns,
+                width: `${100 / columns}%`,
                 padding: 5,
                 marginBottom: 10,
               }}
@@ -408,7 +412,7 @@ function Browse({
                   router.push({ pathname: "/title", params: { id: t.id } })
                 }
               >
-                <Art title={t} borderRadius={15} />
+                <Art title={t} borderRadius={14} />
                 <Text
                   numberOfLines={2}
                   style={[styles.coverTitle, { fontSize: 13 }]}
@@ -451,7 +455,6 @@ function Browse({
           }
         />
       )}
-      {!draft && !people && <LogButton />}
     </View>
   );
 }

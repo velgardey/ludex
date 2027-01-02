@@ -1,5 +1,5 @@
 import React from "react";
-import { render, renderAsync, fireEvent } from "@testing-library/react-native";
+import { render, renderAsync, fireEvent, fireEventAsync } from "@testing-library/react-native";
 import * as Reanimated from "react-native-reanimated";
 import { useLudex } from "../src/state";
 import { SessionSpread } from "../src/features/feed/SessionSpread";
@@ -60,7 +60,14 @@ test("shared headings are available for screen reader navigation", () => {
 });
 
 test("feed buttons announce visible progress and omit concealed notes", async () => {
+  const updateActivity = jest.fn();
+  const updated = { id: "activity", likedByViewer: false, reactionCount: 1 };
+  const client = {
+    react: jest.fn().mockResolvedValue(undefined),
+    readActivity: jest.fn().mockResolvedValue(updated),
+  };
   useLudexMock.mockReturnValue({
+    client, updateActivity, session: { user: { id: "user" } },
     reducedMotion: true,
     settings: { lowData: true },
   } as unknown as ReturnType<typeof useLudex>);
@@ -93,4 +100,7 @@ test("feed buttons announce visible progress and omit concealed notes", async ()
   expect(screen.queryByLabelText(/Secret ending/)).toBeNull();
   expect(screen.queryByText(/Secret ending/)).toBeNull();
   expect(screen.getAllByText("Sunset")).toHaveLength(1);
+  await fireEventAsync.press(screen.getByLabelText("Unlike Sunset, 2 likes"));
+  expect(client.react).toHaveBeenCalledWith("activity", false);
+  expect(updateActivity).toHaveBeenCalledWith(updated);
 });

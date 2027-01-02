@@ -69,12 +69,12 @@ test("low-data accounts do not request premiere art while settings resolve", asy
   });
   try {
     await page.goto("/discover/");
-    await expect(page.getByRole("button", { name: "Search the catalog" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Explore Ludex" })).toBeVisible();
     expect(art).toHaveLength(0);
     resolveSettings();
     await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("low-data"))).toBe(true);
     expect(art).toHaveLength(0);
-    await page.getByRole("button", { name: "Search the catalog" }).click();
+    await page.getByRole("button", { name: "Search Ludex" }).click();
     await expect(page.getByRole("textbox", { name: "Search catalog" })).toBeFocused();
   } finally {
     resolveSettings();
